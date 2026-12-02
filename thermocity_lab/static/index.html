@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ThermoCity Lab — Laboratorio Urbano Interactivo</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232563eb'/><text x='16' y='21' text-anchor='middle' font-family='sans-serif' font-weight='bold' font-size='15' fill='white'>TC</text></svg>" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261202" />
 </head>
 <body>
   <header class="topbar">
@@ -20,7 +21,7 @@
       <button class="nav-btn active" data-tab="sim">Simulación en vivo</button>
       <button class="nav-btn" data-tab="analysis">Análisis y gráficas</button>
       <button class="nav-btn" data-tab="experiments">Experimentos</button>
-      <button class="nav-btn" data-tab="theory">Teoría y ecuaciones</button>
+      <button class="nav-btn" data-tab="theory">Teoría de la simulación</button>
     </nav>
 
     <div class="conn-pill" id="connPill" title="Estado de conexión en tiempo real con el motor Python">
@@ -109,10 +110,11 @@
           </div>
           <div class="legend-strip">
             <span><i class="swatch" style="background:#2563eb"></i>Caminando</span>
-            <span><i class="swatch" style="background:#f59e0b"></i>Esperando</span>
+            <span><i class="swatch swatch-sig" style="background:#f59e0b"></i>Esp. semáforo</span>
+            <span><i class="swatch swatch-gap" style="background:#ea580c"></i>Esp. brecha</span>
             <span><i class="swatch" style="background:#10b981"></i>Cruzando</span>
-            <span><i class="swatch" style="background:#64748b"></i>Saliendo</span>
-            <span><i class="swatch" style="background:#ef4444"></i>Frenando</span>
+            <span><i class="swatch" style="background:#7c3aed"></i>Saliendo</span>
+            <span><i class="swatch" style="background:#ef4444"></i>Freno veh.</span>
           </div>
         </div>
 
@@ -438,24 +440,29 @@
     </section>
   </main>
 
-  <!-- ==================== VISTA 4: TEORÍA Y ECUACIONES ==================== -->
+  <!-- ==================== VISTA 4: TEORÍA DE LA SIMULACIÓN ==================== -->
   <main class="view" id="view-theory">
     <section class="section-header">
       <div>
-        <h2>Teoría y ecuaciones del modelo</h2>
-        <p class="muted">Guía didáctica compacta: cada tarjeta conecta la ecuación exacta con las variables y fenómenos del simulador.</p>
+        <h2>Teoría de la simulación</h2>
+        <p class="muted">Fundamento físico, matemático y estadístico de ThermoCity: qué describe cada herramienta y qué aporta al modelo.</p>
       </div>
       <div class="theory-nav" id="theoryJumpBar"></div>
+    </section>
+
+    <section class="theory-intro-card" id="theoryIntro">
+      <div class="theory-intro-label">Propósito teórico del modelo</div>
+      <p id="theoryIntroText">Los conceptos y desarrollos presentados en esta sección fueron planteados como fundamento físico, matemático y estadístico para construir una simulación coherente y científicamente fundamentada. Cada herramienta teórica aporta elementos para representar, comprender o analizar los fenómenos que aparecen en ThermoCity. No se pretende reproducir exhaustivamente cada formulación teórica, sino utilizar sus fundamentos para desarrollar un modelo de simulación consistente.</p>
     </section>
 
     <section class="theory-grid" id="theoryGrid"></section>
 
     <section class="card notes-card" id="theoryNotesCard">
-      <h3>Correspondencia modelo ↔ implementación y correcciones documentadas</h3>
+      <h3>Arquitectura numérica y fidelidad entre ecuaciones y código</h3>
       <div id="theoryNotesList"></div>
     </section>
   </main>
 
-  <script type="module" src="/static/app.js"></script>
+  <script type="module" src="/static/app.js?v=20261202"></script>
 </body>
 </html>

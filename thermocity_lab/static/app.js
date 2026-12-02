@@ -1,5 +1,5 @@
-import { IntersectionRenderer, STORE_META } from "/static/renderer.js";
-import { drawBarChart, drawHistogram, drawLineChart } from "/static/charts.js";
+import { IntersectionRenderer, STORE_META } from "/static/renderer.js?v=20261202";
+import { drawBarChart, drawHistogram, drawLineChart } from "/static/charts.js?v=20261202";
 
 const QUADRANTS = ["NW", "NE", "SE", "SW"];
 const PHASE_LABELS = {
@@ -28,6 +28,7 @@ const state = {
   analysisTimer: null,
   theoryLoaded: false,
   theoryData: null,
+  theoryPlotCache: {},
   expPresets: [],
   expVariables: {},
   expJobId: null,
@@ -40,10 +41,14 @@ const state = {
 // ---------------------------------------------------------------------------
 const canvas = document.getElementById("intersectionCanvas");
 const tooltipEl = document.getElementById("canvasTooltip");
+let lastTooltipHtml = "";
 
 const renderer = new IntersectionRenderer(canvas, (hit) => {
   if (!hit) {
-    tooltipEl.classList.add("hidden");
+    if (lastTooltipHtml !== "") {
+      lastTooltipHtml = "";
+      tooltipEl.classList.add("hidden");
+    }
     return;
   }
   let html = "";
@@ -59,9 +64,12 @@ const renderer = new IntersectionRenderer(canvas, (hit) => {
     const meta = STORE_META[hit.id];
     html = `<b>${hit.id} · ${meta.name}</b><br>Tamaño w = ${e.w.toFixed(3)} (${e.area} m²)<br>Cola: ${e.occ}/${e.cap} · Compras: ${e.purchases} · Perdida: ${e.lost}`;
   }
-  tooltipEl.innerHTML = html;
-  tooltipEl.style.left = `${Math.min(canvas.clientWidth - 230, hit.sx + 14)}px`;
-  tooltipEl.style.top = `${Math.max(10, hit.sy - 12)}px`;
+  if (html !== lastTooltipHtml) {
+    lastTooltipHtml = html;
+    tooltipEl.innerHTML = html;
+  }
+  tooltipEl.style.left = `${Math.max(10, Math.min(canvas.clientWidth - 235, hit.sx + 14))}px`;
+  tooltipEl.style.top = `${Math.max(10, Math.min(canvas.clientHeight - 92, hit.sy - 12))}px`;
   tooltipEl.classList.remove("hidden");
 });
 
@@ -90,12 +98,16 @@ async function apiPost(url, body = {}) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  return res.json();
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
 }
 
 async function apiGet(url) {
   const res = await fetch(url);
-  return res.json();
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
 }
 
 function setConnStatus(ok, text) {
@@ -284,13 +296,31 @@ function collectLiveUpdates() {
   };
 }
 
+async function refreshDensityIfActive() {
+  const chk = document.getElementById("chkDensity");
+  if (!chk || !chk.checked) return;
+  try {
+    const ov = await apiGet("/api/density?species=pedestrians");
+    renderer.setOptions({ densityOverlay: ov });
+  } catch (err) {
+    console.warn("Density refresh error:", err);
+  }
+}
+
 let liveConfigDebounce = null;
 function pushLiveConfig() {
   clearTimeout(liveConfigDebounce);
   liveConfigDebounce = setTimeout(async () => {
-    const updates = collectLiveUpdates();
-    const res = await apiPost("/api/config", { updates, reset: false });
-    if (res.config) state.config = res.config;
+    try {
+      const updates = collectLiveUpdates();
+      const res = await apiPost("/api/config", { updates, reset: false });
+      if (res.config) state.config = res.config;
+      if (res.frame && (!state.frame || !state.frame.running)) {
+        applyIncomingFrame(res.frame);
+      }
+    } catch (err) {
+      console.warn("Live config update error:", err);
+    }
   }, 90);
 }
 
@@ -322,14 +352,18 @@ function bindControlInputs() {
   document.getElementById("inpUnsig").addEventListener("change", pushLiveConfig);
 
   const applyInitialAndReset = async () => {
+    clearTimeout(liveConfigDebounce);
     const updates = collectLiveUpdates();
     updates.commerce.initial_size_w = {};
     for (const q of QUADRANTS) {
-      updates.commerce.initial_size_w[q] = Math.max(0.15, Number(document.getElementById(`inpW_${q}`).value) || 1.0);
+      const rawW = Number(document.getElementById(`inpW_${q}`).value);
+      updates.commerce.initial_size_w[q] = Number.isFinite(rawW) ? Math.max(0.15, rawW) : 1.0;
     }
+    const rawSeed = Number(document.getElementById("inpSeed").value);
+    const rawDur = Number(document.getElementById("inpDuration").value);
     updates.simulation = {
-      seed: Math.max(0, Math.round(Number(document.getElementById("inpSeed").value) || 12345)),
-      total_duration_s: Math.max(60, Number(document.getElementById("inpDuration").value) || 3600),
+      seed: Number.isFinite(rawSeed) ? Math.max(0, Math.round(rawSeed)) : 12345,
+      total_duration_s: Number.isFinite(rawDur) ? Math.max(60, rawDur) : 3600,
     };
     const res = await apiPost("/api/config", { updates, reset: true });
     if (res.config) {
@@ -337,18 +371,21 @@ function bindControlInputs() {
       syncControlsFromConfig(res.config);
     }
     if (res.frame) applyIncomingFrame(res.frame);
+    refreshDensityIfActive();
   };
 
   document.getElementById("btnApplyReset").addEventListener("click", applyInitialAndReset);
   document.getElementById("btnApplyAdvReset").addEventListener("click", applyInitialAndReset);
 
   document.getElementById("btnRestoreBaseline").addEventListener("click", async () => {
+    clearTimeout(liveConfigDebounce);
     const res = await apiPost("/api/control", { action: "reset", restore_baseline: true });
     if (res.config) {
       state.config = res.config;
       syncControlsFromConfig(res.config);
     }
     if (res.frame) applyIncomingFrame(res.frame);
+    refreshDensityIfActive();
   });
 
   // Playback toolbar
@@ -360,10 +397,13 @@ function bindControlInputs() {
   document.getElementById("btnStep").addEventListener("click", async () => {
     const res = await apiPost("/api/control", { action: "step", seconds: 10 });
     if (res.frame) applyIncomingFrame(res.frame);
+    refreshDensityIfActive();
   });
   document.getElementById("btnReset").addEventListener("click", async () => {
+    clearTimeout(liveConfigDebounce);
     const res = await apiPost("/api/control", { action: "reset" });
     if (res.frame) applyIncomingFrame(res.frame);
+    refreshDensityIfActive();
   });
   document.querySelectorAll(".speed-btn").forEach((b) => {
     b.addEventListener("click", async () => {
@@ -374,7 +414,7 @@ function bindControlInputs() {
   });
 
   document.getElementById("btnSaveRun").addEventListener("click", async () => {
-    const label = prompt("Etiqueta para guardar esta corrida en results/:", `lab_seed${state.config?.simulation?.seed || 12345}`);
+    const label = prompt("Etiqueta para guardar esta corrida en results/:", `lab_seed${state.config?.simulation?.seed ?? 12345}`);
     if (label === null) return;
     const res = await apiPost("/api/save", { label });
     if (res.ok) {
@@ -401,12 +441,8 @@ function bindControlInputs() {
       renderer.setOptions({ densityOverlay: null });
       return;
     }
-    const fetchDensity = async () => {
-      const ov = await apiGet("/api/density?species=pedestrians");
-      renderer.setOptions({ densityOverlay: ov });
-    };
-    await fetchDensity();
-    state.densityTimer = setInterval(fetchDensity, 1000);
+    await refreshDensityIfActive();
+    state.densityTimer = setInterval(refreshDensityIfActive, 1000);
   });
 }
 
@@ -459,6 +495,10 @@ async function loadSavedRunsList() {
 
 async function refreshAnalysisCharts() {
   const savedDir = document.getElementById("selSavedRun").value;
+  const exportBtn = document.getElementById("btnExportCsv");
+  if (exportBtn) {
+    exportBtn.href = savedDir ? `/api/export/csv?run_dir=${encodeURIComponent(savedDir)}` : "/api/export/csv";
+  }
   let data;
   if (savedDir) {
     const loaded = await apiGet(`/api/runs/load?run_dir=${encodeURIComponent(savedDir)}`);
@@ -504,6 +544,8 @@ async function refreshAnalysisCharts() {
   if (data.crossing_stats && data.crossing_stats.recent_waits_s && data.crossing_stats.recent_waits_s.length > 3) {
     drawHistogram(document.getElementById("chWaitTime"), data.crossing_stats.recent_waits_s, {
       title: `2. Distribución de espera peatonal en cruces (media: ${data.crossing_stats.mean_wait_s ?? "N/D"} s)`,
+      xLabel: "Espera en cruce [s]",
+      yLabel: "Cruces [n]",
       color: "#8b5cf6",
       seriesName: "Cruces",
     });
@@ -511,7 +553,7 @@ async function refreshAnalysisCharts() {
     drawLineChart(document.getElementById("chWaitTime"), [
       { name: "Espera media peatonal [s]", color: "#8b5cf6", x: t, y: obs.map((r) => r.mean_ped_wait_s) },
       { name: "Vel. vehicular media [m/s]", color: "#059669", x: t, y: obs.map((r) => r.mean_veh_speed_mps) },
-    ], { title: "2. Espera media peatonal [s] y velocidad vehicular [m/s]", xLabel: "Tiempo [s]", yLabel: "Magnitud" });
+    ], { title: "2. Espera media peatonal [s] y velocidad vehicular [m/s]", xLabel: "Tiempo [s]", yLabel: "Magnitud [s, m/s]" });
   }
 
   // 3. Longitud de colas (vehiculares y tiendas)
@@ -536,7 +578,7 @@ async function refreshAnalysisCharts() {
     { name: "Visitas físicas", color: "#3b82f6", values: QUADRANTS.map((q) => est[q]?.arrivals || 0) },
     { name: "Compras efectivas", color: "#059669", values: QUADRANTS.map((q) => est[q]?.purchases || 0) },
     { name: "Demanda perdida", color: "#ef4444", values: QUADRANTS.map((q) => est[q]?.lost || 0) },
-  ], { title: "5. Preferencia, visitas físicas, compras efectivas y demanda perdida", showValues: true });
+  ], { title: "5. Preferencia, visitas físicas, compras efectivas y demanda perdida", xLabel: "Establecimiento", yLabel: "Eventos [n]", showValues: true });
 
   // 6. Participación de mercado (%)
   const totPurch = QUADRANTS.reduce((acc, q) => acc + (est[q]?.purchases || 0), 0);
@@ -546,7 +588,7 @@ async function refreshAnalysisCharts() {
       color: "#2563eb",
       values: QUADRANTS.map((q) => (totPurch > 0 ? ((est[q]?.purchases || 0) / totPurch) * 100 : 0)),
     },
-  ], { title: "6. Participación de mercado sobre compras completadas [%]", yMax: 100, showValues: true });
+  ], { title: "6. Participación de mercado sobre compras completadas [%]", xLabel: "Establecimiento", yLabel: "Cuota [%]", yMax: 100, showValues: true });
 
   // 7. Evolución económica w_j(t)
   drawLineChart(
@@ -616,6 +658,11 @@ async function loadExperimentPresets() {
         document.getElementById("expValues").value = "balanceado, prioridad_vehicular, prioridad_peatonal";
       }
       state.activePresetOverrides = {};
+      document.querySelectorAll(".preset-card").forEach((c) => c.classList.remove("active"));
+    });
+
+    document.getElementById("expValues").addEventListener("input", () => {
+      document.querySelectorAll(".preset-card").forEach((c) => c.classList.remove("active"));
     });
 
     const grid = document.getElementById("presetsGrid");
@@ -653,12 +700,15 @@ function initExperimentHandlers() {
       return;
     }
 
+    const rawDur = Number(document.getElementById("expDuration").value);
+    const rawSeeds = Number(document.getElementById("expSeeds").value);
+    const rawBaseSeed = Number(document.getElementById("expBaseSeed").value);
     const body = {
       variable,
       values,
-      duration_s: Number(document.getElementById("expDuration").value) || 600,
-      n_seeds: Number(document.getElementById("expSeeds").value) || 2,
-      base_seed: Number(document.getElementById("expBaseSeed").value) || 12345,
+      duration_s: Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 600,
+      n_seeds: Number.isFinite(rawSeeds) && rawSeeds > 0 ? rawSeeds : 2,
+      base_seed: Number.isFinite(rawBaseSeed) ? Math.max(0, Math.round(rawBaseSeed)) : 12345,
       extra_overrides: state.activePresetOverrides || {},
       use_current_config: document.getElementById("expUseCurrentCfg").checked,
     };
@@ -673,21 +723,28 @@ function initExperimentHandlers() {
 
     clearInterval(state.expPollTimer);
     state.expPollTimer = setInterval(async () => {
-      const st = await apiGet(`/api/experiments/status/${state.expJobId}`);
-      const pct = st.total > 0 ? (st.done / st.total) * 100 : 0;
-      document.getElementById("expProgressFill").style.width = `${pct.toFixed(1)}%`;
-      document.getElementById("expProgressText").textContent = `${st.done} / ${st.total} · ${st.message}`;
+      try {
+        const st = await apiGet(`/api/experiments/status/${state.expJobId}`);
+        const pct = st.total > 0 ? (st.done / st.total) * 100 : 0;
+        document.getElementById("expProgressFill").style.width = `${pct.toFixed(1)}%`;
+        document.getElementById("expProgressText").textContent = `${st.done} / ${st.total} · ${st.message}`;
 
-      if (st.status !== "running") {
+        if (st.status !== "running") {
+          clearInterval(state.expPollTimer);
+          document.getElementById("btnRunExp").disabled = false;
+          document.getElementById("btnCancelExp").classList.add("hidden");
+          if (st.status === "completed" && st.result) {
+            state.lastExpResult = st.result;
+            renderExperimentResults(st.result);
+          } else if (st.error) {
+            alert(`Error en experimento: ${st.error}`);
+          }
+        }
+      } catch (err) {
         clearInterval(state.expPollTimer);
         document.getElementById("btnRunExp").disabled = false;
         document.getElementById("btnCancelExp").classList.add("hidden");
-        if (st.status === "completed" && st.result) {
-          state.lastExpResult = st.result;
-          renderExperimentResults(st.result);
-        } else if (st.error) {
-          alert(`Error en experimento: ${st.error}`);
-        }
+        console.warn("Experiment poll error:", err);
       }
     }, 350);
   });
@@ -709,12 +766,17 @@ function renderExperimentResults(res) {
   const scens = res.scenarios || [];
   const labels = scens.map((s) => s.scenario_label);
 
+  const xAxisTitle =
+    res.variable === "signal_preset"
+      ? "Plan semafórico"
+      : res.variable_meta?.label || "Escenario";
+
   // 1. Concentration metrics across scenarios
   drawBarChart(document.getElementById("chExpConc"), labels, [
     { name: "Orden m", color: "#dc2626", values: scens.map((s) => s.metrics.symmetry_m.mean ?? 0) },
     { name: "Herfindahl H", color: "#059669", values: scens.map((s) => s.metrics.herfindahl.mean ?? 0) },
     { name: "Entropía S_norm", color: "#2563eb", values: scens.map((s) => s.metrics.entropy_norm.mean ?? 0) },
-  ], { title: "Concentración y simetría comercial promedio por escenario", yMax: 1.0, showValues: true });
+  ], { title: "Concentración y simetría comercial promedio por escenario", xLabel: xAxisTitle, yLabel: "Indicador [-]", yMax: 1.0, showValues: true });
 
   // 2. Effective purchases per store by scenario
   drawBarChart(
@@ -725,7 +787,7 @@ function renderExperimentResults(res) {
       color: STORE_META[q].color,
       values: scens.map((s) => s.per_store[q].purchases.mean ?? 0),
     })),
-    { title: "Compras efectivas promedio por establecimiento", showValues: true }
+    { title: "Compras efectivas promedio por establecimiento", xLabel: xAxisTitle, yLabel: "Compras [cli]", showValues: true }
   );
 
   // 3. Final market shares (%) by store
@@ -737,7 +799,7 @@ function renderExperimentResults(res) {
       color: STORE_META[q].color,
       values: scens.map((s) => (s.per_store[q].market_share.mean ?? 0) * 100),
     })),
-    { title: "Participación de mercado por establecimiento [%]", yMax: 100, showValues: true }
+    { title: "Participación de mercado por establecimiento [%]", xLabel: xAxisTitle, yLabel: "Cuota [%]", yMax: 100, showValues: true }
   );
 
   // 4. Individual seed realizations of symmetry order m(t) for the last scenario (or all seeds)
@@ -801,13 +863,18 @@ function renderExperimentResults(res) {
 }
 
 // ---------------------------------------------------------------------------
-// Theory View
+// Theory View (Teoría de la simulación)
 // ---------------------------------------------------------------------------
 async function loadTheoryCards() {
   if (state.theoryLoaded) return;
   const data = await apiGet("/api/theory");
   state.theoryData = data;
   state.theoryLoaded = true;
+
+  if (data.intro) {
+    const introEl = document.getElementById("theoryIntroText");
+    if (introEl) introEl.textContent = data.intro;
+  }
 
   const jumpBar = document.getElementById("theoryJumpBar");
   const grid = document.getElementById("theoryGrid");
@@ -823,6 +890,9 @@ async function loadTheoryCards() {
     });
     jumpBar.appendChild(jBtn);
 
+    const interpItems = card.interpretation || card.represents || [];
+    const contribText = card.contribution || card.purpose || "";
+
     const el = document.createElement("article");
     el.className = "theory-card";
     el.id = `th-card-${card.id}`;
@@ -834,25 +904,25 @@ async function loadTheoryCards() {
           <h3>${card.title}</h3>
         </div>
       </div>
-      <div class="eq-box">${card.equation_html}</div>
+      <div class="eq-box">
+        <div class="eq-label">Fundamento matemático</div>
+        ${card.equation_html}
+      </div>
       <div class="theory-blocks">
         <div class="t-block">
-          <h4>Qué representa</h4>
-          <ul>${card.represents.map((r) => `<li>${r}</li>`).join("")}</ul>
+          <h4>Interpretación</h4>
+          <ul>${interpItems.map((r) => `<li>${r}</li>`).join("")}</ul>
         </div>
-        <div class="t-block">
-          <h4>Para qué sirve</h4>
-          <p>${card.purpose}</p>
-        </div>
-        <div class="t-block">
-          <h4>Dónde se observa en el laboratorio</h4>
-          <p>${card.observed}</p>
+        <div class="t-block t-block-contrib">
+          <h4>Aporte a ThermoCity</h4>
+          <p>${contribText}</p>
+          <div class="t-observed-chip"><b>En el laboratorio:</b> ${card.observed}</div>
         </div>
       </div>
       <div class="theory-calc" id="calc-${card.id}">
         <div class="theory-calc-controls" id="calc-ctrls-${card.id}"></div>
         <div class="theory-calc-summary" id="calc-sum-${card.id}"></div>
-        <canvas id="calc-cv-${card.id}" height="170"></canvas>
+        <canvas id="calc-cv-${card.id}" height="175"></canvas>
       </div>
       <div class="theory-refs">
         <b>Referencias:</b> ${card.references.join(" · ")}
@@ -869,30 +939,31 @@ async function loadTheoryCards() {
 }
 
 function renderTheoryPlot(kind, res, canvasEl, sumEl) {
+  state.theoryPlotCache[kind] = { res, canvasEl, sumEl };
   sumEl.textContent = res.summary || "";
   if (kind === "poisson") {
     drawBarChart(canvasEl, res.x1.map(String), [{ name: "P(N=k)", color: "#2563eb", values: res.y1 }], {
-      title: "Distribución Poisson P(N = k) en Δt", height: 175,
+      title: "Distribución Poisson P(N = k) en Δt", xLabel: "Llegadas k", yLabel: "Probabilidad", height: 185,
     });
   } else if (kind === "idm") {
     drawLineChart(canvasEl, [{ name: "q(k) [veh/h]", color: "#059669", x: res.k_veh_km, y: res.q_veh_h }], {
-      title: "Diagrama fundamental IDM estacionario q(k)", xLabel: "Densidad k [veh/km]", yLabel: "Flujo [veh/h]", height: 175,
+      title: "Diagrama fundamental IDM estacionario q(k)", xLabel: "Densidad k [veh/km]", yLabel: "Flujo [veh/h]", height: 185,
     });
   } else if (kind === "social_force") {
     drawLineChart(canvasEl, [{ name: "f_ij(d)", color: "#dc2626", x: res.d_m, y: res.f_mps2 }], {
-      title: "Perfil radial de repulsión interpersonal", xLabel: "Distancia d_ij [m]", yLabel: "f [m/s²]", vLine: res.r_ij, height: 175,
+      title: "Perfil radial de repulsión interpersonal", xLabel: "Distancia d_ij [m]", yLabel: "f [m/s²]", vLine: res.r_ij, height: 185,
     });
   } else if (kind === "gaps") {
     drawLineChart(canvasEl, [{ name: "P_acc(g | i)", color: "#2563eb", x: res.g_s, y: res.p_acc }], {
-      title: "Probabilidad logística de cruce (0 por debajo de t_feas)", xLabel: "Brecha g [s]", yLabel: "P_acc", vLine: res.t_feas, yMin: 0, yMax: 1, height: 175,
+      title: "Probabilidad logística de cruce (0 por debajo de t_feas)", xLabel: "Brecha g [s]", yLabel: "P_acc", vLine: res.t_feas, yMin: 0, yMax: 1, height: 185,
     });
   } else if (kind === "logit") {
     drawLineChart(canvasEl, [{ name: "P(j | i)", color: "#2563eb", x: res.betas, y: res.probs }], {
-      title: "Elección Logit frente a β", xLabel: "β [s⁻¹]", yLabel: "P(j | i)", hLine: 0.5, yMin: 0, yMax: 1, height: 175,
+      title: "Elección Logit frente a β", xLabel: "β [s⁻¹]", yLabel: "P(j | i)", hLine: 0.5, yMin: 0, yMax: 1, height: 185,
     });
   } else if (kind === "mm1k") {
     drawLineChart(canvasEl, [{ name: "P_block = π_K", color: "#dc2626", x: res.rhos, y: res.p_blocks }], {
-      title: "Probabilidad de rechazo en cola M/M/1/K", xLabel: "Intensidad ρ = λ/μ", yLabel: "P_block", vLine: 1.0, yMin: 0, yMax: 1, height: 175,
+      title: "Probabilidad de rechazo en cola M/M/1/K", xLabel: "Intensidad ρ = λ/μ", yLabel: "P_block", vLine: 1.0, yMin: 0, yMax: 1, height: 185,
     });
   } else if (kind === "economy") {
     const ser = (res.w_trajectories || []).map((ys, idx) => ({
@@ -902,14 +973,14 @@ function renderTheoryPlot(kind, res, canvasEl, sumEl) {
       y: ys,
     }));
     drawLineChart(canvasEl, ser, {
-      title: "Perturbación transversal alrededor de w* (modelo reducido)", xLabel: "t [s]", yLabel: "w_j(t)", hLine: res.w_star, height: 175,
+      title: "Perturbación transversal alrededor de w* (modelo reducido)", xLabel: "t [s]", yLabel: "w_j(t)", hLine: res.w_star, height: 185,
     });
   } else if (kind === "concentration") {
     drawLineChart(canvasEl, [
       { name: "S_norm", color: "#2563eb", x: res.alpha, y: res.s_norm },
       { name: "H", color: "#059669", x: res.alpha, y: res.herfindahl },
       { name: "m", color: "#dc2626", x: res.alpha, y: res.m_order },
-    ], { title: "Relación entre S_norm, H y m (uniforme → monopolio)", xLabel: "Sesgo α", yLabel: "Valor", yMin: 0, yMax: 1, height: 175 });
+    ], { title: "Relación entre S_norm, H y m (uniforme → monopolio)", xLabel: "Sesgo α", yLabel: "Valor", yMin: 0, yMax: 1, height: 185 });
   }
 }
 
@@ -978,6 +1049,11 @@ window.addEventListener("resize", () => {
   renderer.resize();
   if (state.activeTab === "analysis") refreshAnalysisCharts();
   if (state.activeTab === "experiments" && state.lastExpResult) renderExperimentResults(state.lastExpResult);
+  if (state.activeTab === "theory") {
+    for (const [kind, item] of Object.entries(state.theoryPlotCache)) {
+      renderTheoryPlot(kind, item.res, item.canvasEl, item.sumEl);
+    }
+  }
 });
 
 document.getElementById("btnRefreshAnalysis").addEventListener("click", refreshAnalysisCharts);

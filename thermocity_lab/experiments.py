@@ -7,10 +7,12 @@ from dataclasses import dataclass
 import math
 import multiprocessing
 import os
+import json
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 import numpy as np
+import pandas as pd
 
 from thermocity_lab import REPO_ROOT, ensure_thermocity_path
 from thermocity_lab.physics import LabSimulationSession, load_baseline_config, safe_with_overrides
@@ -564,10 +566,11 @@ def list_all_saved_runs() -> List[Dict[str, Any]]:
 def load_saved_run_series(run_dir: str) -> Dict[str, Any]:
     """Load observable & economic time series for a saved run without loading huge snapshots."""
     d = Path(run_dir)
-    loaded = load_saved_run(d)
-    obs_df = loaded["observables_df"]
-    econ_df = loaded["economics_df"]
-    meta = loaded["metadata"]
+    meta = json.loads((d / "metadata.json").read_text(encoding="utf-8"))
+    obs_path = d / "observables.csv"
+    econ_path = d / "economics.csv"
+    obs_df = pd.read_csv(obs_path) if obs_path.exists() and obs_path.stat().st_size > 0 else pd.DataFrame()
+    econ_df = pd.read_csv(econ_path) if econ_path.exists() and econ_path.stat().st_size > 0 else pd.DataFrame()
 
     obs_records = []
     if not obs_df.empty:

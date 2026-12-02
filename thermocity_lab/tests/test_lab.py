@@ -27,7 +27,12 @@ from thermocity_lab.physics import (  # noqa: E402
     load_baseline_config,
     safe_with_overrides,
 )
-from thermocity_lab.theory_content import THEORY_CARDS, evaluate_theory_calculator  # noqa: E402
+from thermocity_lab.theory_content import (  # noqa: E402
+    THEORY_CARDS,
+    THEORY_INTRO,
+    THEORY_SECTION_TITLE,
+    evaluate_theory_calculator,
+)
 
 
 def _free_port() -> int:
@@ -218,7 +223,18 @@ def test_server_api_controls_series_density_and_websocket():
         # Theory endpoint & calculators
         r_th = requests.get(f"{base_url}/api/theory", timeout=2.0)
         assert r_th.status_code == 200
-        assert len(r_th.json()["cards"]) == 8
+        th_json = r_th.json()
+        assert th_json["title"] == "Teoría de la simulación"
+        assert "fundamento" in th_json["intro"].lower()
+        assert len(th_json["cards"]) == 8
+
+        # HTML contains renamed section & mandatory intro before cards grid
+        assert "Teoría de la simulación" in r_home.text
+        assert r_home.text.index('id="theoryIntro"') < r_home.text.index('id="theoryGrid"')
+
+        # CSV export path traversal guard
+        r_bad_csv = requests.get(f"{base_url}/api/export/csv?run_dir=/etc", timeout=2.0)
+        assert r_bad_csv.status_code == 403
 
         # Reset
         r_rst = requests.post(f"{base_url}/api/control", json={"action": "reset", "restore_baseline": True}, timeout=2.0)
@@ -295,3 +311,139 @@ def test_scaling_benchmark_across_agent_counts():
         # Even at high density, 1 physics step (50 ms sim time) must be far below 50 ms real-time budget
         assert ms_per_step < 10.0, f"Step too slow in {label}: {ms_per_step:.3f} ms"
     assert all(math.isfinite(v["ms_per_step"]) for v in results.values())
+
+
+def test_waiting_zones_geometry_and_waiting_pedestrian_alignment():
+    """Verify all 8 crossings serialize `width`, align with curb waiting pads, and match waiting pedestrian positions."""
+    cfg = safe_with_overrides(load_baseline_config(), {
+        "simulation": {"total_duration_s": 180.0},
+        "arrivals": {"pedestrian_rate_per_portal_hz": {q: 0.12 for q in ("NW", "NE", "SE", "SW")}},
+    })
+    sess = LabSimulationSession(cfg, seed=2026)
+    geom_payload = sess.build_geometry_payload()
+    rh = geom_payload["road_half_width_m"]
+    crossings = geom_payload["crossings"]
+    assert set(crossings.keys()) == {
+        "cross_N", "cross_S", "cross_E", "cross_W",
+        "desire_N", "desire_S", "desire_E", "desire_W",
+    }
+    for cid, c in crossings.items():
+        assert "width" in c and c["width"] == cfg.geometry.crosswalk_width_m
+        assert "a" in c and "b" in c
+
+    waiting_checked = 0
+    for _ in range(3600):
+        sess.step_one()
+        for p in sess.state.pedestrians:
+            if p.state in ("waiting_signal", "waiting_gap"):
+                assert p.active_crossing_id in crossings
+                cseg = sess.geometry.crossings[p.active_crossing_id]
+                px, py = float(p.position[0]), float(p.position[1])
+                hw = 0.5 * cseg.width_m
+                if cseg.axis_crossed == "NS":
+                    assert rh - 1e-6 <= abs(px) <= rh + 0.35
+                    assert abs(py - cseg.pos_a[1]) <= hw + 1e-6
+                else:
+                    assert rh - 1e-6 <= abs(py) <= rh + 0.35
+                    assert abs(px - cseg.pos_a[0]) <= hw + 1e-6
+                waiting_checked += 1
+    assert waiting_checked >= 20
+
+
+def test_live_signal_update_while_paused_and_unsig_flag():
+    """Verify signal config edits update frame signal state immediately even while paused."""
+    cfg = load_baseline_config()
+    sess = LabSimulationSession(cfg, seed=12345)
+    sess.step_for(12.0)  # t = 12s -> in NS_GREEN (30s)
+    f1 = sess.build_live_frame()
+    assert f1["signal"]["phase"] == "NS_GREEN"
+    assert f1["unsig_enabled"] is True
+
+    # Shrink ns_green_s to 8.0s while paused -> t=12s is now EW_GREEN (8+3=11 <= 12 < 11+30)
+    sess.update_live_config({
+        "signals": {"ns_green_s": 8.0},
+        "gap_acceptance": {"enable_unsignalized_crossings": False},
+    })
+    f2 = sess.build_live_frame()
+    assert f2["signal"]["phase"] == "EW_GREEN"
+    assert f2["unsig_enabled"] is False
+
+
+def test_theory_section_structure_and_intro():
+    """Verify Teoría de la simulación title, mandatory intro, and 4 conceptual parts per card."""
+    assert THEORY_SECTION_TITLE == "Teoría de la simulación"
+    assert "fundamento físico, matemático y estadístico" in THEORY_INTRO
+    assert "No se pretende reproducir exhaustivamente" in THEORY_INTRO
+    assert len(THEORY_CARDS) == 8
+    for card in THEORY_CARDS:
+        assert card["title"]
+        assert card["equation_html"]
+        assert isinstance(card["interpretation"], list) and len(card["interpretation"]) >= 2
+        assert isinstance(card["contribution"], str) and len(card["contribution"]) > 20
+        assert card["observed"]
+        assert card["references"]
+
+
+def test_ui_assets_waiting_zones_and_theory_contract():
+    """Verify served HTML/JS assets, waiting-zone field parity, theory title/intro, and saved CSV export."""
+    port = _free_port()
+    proc = subprocess.Popen(
+        [sys.executable, "run.py", "--host", "127.0.0.1", "--port", str(port)],
+        cwd=str(LAB_DIR),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    base_url = f"http://127.0.0.1:{port}"
+    try:
+        for _ in range(50):
+            try:
+                if requests.get(f"{base_url}/api/state", timeout=0.5).status_code == 200:
+                    break
+            except Exception:
+                time.sleep(0.1)
+        else:
+            raise AssertionError("Server did not start in time")
+
+        r_home = requests.get(f"{base_url}/", timeout=2.0)
+        assert "no-store" in r_home.headers.get("Cache-Control", "")
+        html = r_home.text
+        assert '<button class="nav-btn" data-tab="theory">Teoría de la simulación</button>' in html
+        assert "<h2>Teoría de la simulación</h2>" in html
+        assert html.index('id="theoryIntro"') < html.index('id="theoryGrid"')
+        assert "Esp. semáforo" in html and "Esp. brecha" in html
+        assert "/static/app.js?v=20261202" in html
+        assert "/static/styles.css?v=20261202" in html
+
+        r_ren = requests.get(f"{base_url}/static/renderer.js?v=20261202", timeout=2.0)
+        assert "no-store" in r_ren.headers.get("Cache-Control", "")
+        renderer_js = r_ren.text
+        assert "c.width ||" in renderer_js
+        assert "!this.staticDirty" not in renderer_js
+        assert "_pedestrianHeadingAngle" in renderer_js
+        assert "if (this.options.showWaitingZones)" in renderer_js
+
+        charts_js = requests.get(f"{base_url}/static/charts.js", timeout=2.0).text
+        assert "measureText" in charts_js
+        assert "layoutAndDrawHeader" in charts_js
+
+        app_js = requests.get(f"{base_url}/static/app.js", timeout=2.0).text
+        assert "Aporte a ThermoCity" in app_js
+        assert "Fundamento matemático" in app_js
+
+        # Verify saved-run CSV export works when a run exists in results/
+        runs = requests.get(f"{base_url}/api/runs", timeout=2.0).json().get("runs", [])
+        if runs:
+            r_saved_csv = requests.get(
+                f"{base_url}/api/export/csv",
+                params={"run_dir": runs[0]["run_dir"]},
+                timeout=3.0,
+            )
+            assert r_saved_csv.status_code == 200
+            assert "time_s" in r_saved_csv.text
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()

@@ -39,6 +39,8 @@ from thermocity_lab.physics import (
 from thermocity_lab.theory_content import (
     MODEL_IMPLEMENTATION_NOTES,
     THEORY_CARDS,
+    THEORY_INTRO,
+    THEORY_SECTION_TITLE,
     evaluate_theory_calculator,
 )
 
@@ -252,7 +254,10 @@ async def lifespan(_app: Starlette):
 
 async def homepage(_request: Request) -> HTMLResponse:
     html_path = STATIC_DIR / "index.html"
-    return HTMLResponse(html_path.read_text(encoding="utf-8"))
+    return HTMLResponse(
+        html_path.read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
 
 
 async def api_state(_request: Request) -> Response:
@@ -334,7 +339,20 @@ async def api_save(request: Request) -> Response:
     return _json_response({"ok": True, "run_id": run_dir.name, "run_dir": str(run_dir)})
 
 
-async def api_export_csv(_request: Request) -> Response:
+async def api_export_csv(request: Request) -> Response:
+    run_dir = request.query_params.get("run_dir", "").strip()
+    if run_dir:
+        target = Path(run_dir).resolve()
+        results_root = (REPO_ROOT / "results").resolve()
+        if results_root not in target.parents:
+            return _json_response({"error": "Ruta fuera de results/"}, status_code=403)
+        csv_file = target / "observables.csv"
+        if csv_file.is_file():
+            return Response(
+                csv_file.read_text(encoding="utf-8"),
+                media_type="text/csv",
+                headers={"Content-Disposition": f"attachment; filename={target.name}_observables.csv"},
+            )
     with coordinator._lock:
         obs = list(coordinator.session.state.observable_series)
     if not obs:
@@ -484,6 +502,8 @@ async def api_theory(_request: Request) -> Response:
         for card in THEORY_CARDS
     }
     return _json_response({
+        "title": THEORY_SECTION_TITLE,
+        "intro": THEORY_INTRO,
         "cards": THEORY_CARDS,
         "notes": MODEL_IMPLEMENTATION_NOTES,
         "defaults": defaults,
@@ -522,6 +542,13 @@ async def ws_endpoint(websocket: WebSocket) -> None:
         coordinator.clients.discard(websocket)
 
 
+class NoCacheStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope: Any) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        return response
+
+
 routes = [
     Route("/", homepage),
     Route("/api/state", api_state),
@@ -540,7 +567,7 @@ routes = [
     Route("/api/theory", api_theory),
     Route("/api/theory/calc", api_theory_calc, methods=["POST"]),
     WebSocketRoute("/ws", ws_endpoint),
-    Mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static"),
+    Mount("/static", NoCacheStaticFiles(directory=str(STATIC_DIR)), name="static"),
 ]
 
 app = Starlette(routes=routes, lifespan=lifespan)

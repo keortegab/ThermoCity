@@ -707,6 +707,7 @@ class LabSimulationSession:
             est.fixed_cost_per_s = comm.fixed_cost_per_s[q]
             est.proportional_cost_per_s = comm.proportional_cost_per_s[q]
             est.close_threshold_w = comm.close_threshold_w
+        self.state.signal_state = evaluate_signal_state(self.state.time_s, self.config.signals)
 
     def _spawn_vehicles(self) -> None:
         idm_cfg = self.config.vehicle_idm
@@ -1395,7 +1396,8 @@ class LabSimulationSession:
 
     def build_live_frame(self) -> Dict[str, Any]:
         """Serialize compact, minimal frame state for 60 FPS Canvas 2D rendering."""
-        sig = self.state.signal_state or evaluate_signal_state(self.state.time_s, self.config.signals)
+        sig = evaluate_signal_state(self.state.time_s, self.config.signals)
+        self.state.signal_state = sig
 
         vehicles_out = []
         for lane_id, vehs in self.state.vehicles_by_lane.items():
@@ -1486,6 +1488,7 @@ class LabSimulationSession:
             "step_idx": self.current_step,
             "is_finished": self.is_finished,
             "progress": round(self.progress_fraction, 4),
+            "unsig_enabled": bool(self.config.gap_acceptance.enable_unsignalized_crossings),
             "signal": {
                 "phase": sig.phase_name,
                 "rem_s": round(sig.time_remaining_in_phase_s, 1),
@@ -1580,6 +1583,7 @@ class LabSimulationSession:
             "crosswalk_width_m": cfg.crosswalk_width_m,
             "stop_line_offset_m": cfg.stop_line_offset_m,
             "midblock_offset_m": cfg.midblock_crossing_offset_m,
+            "unsig_enabled": bool(self.config.gap_acceptance.enable_unsignalized_crossings),
             "lanes": lanes_out,
             "crossings": crossings_out,
             "stores": stores_out,
