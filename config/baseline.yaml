@@ -1,0 +1,114 @@
+# ThermoCity v0.2 — Baseline Configuration
+# Exploratory reference parameters (NOT empirically calibrated).
+# All physical quantities are in SI units; economic quantities are in normalized credits.
+
+version: "0.2.0"
+
+geometry:
+  arm_length_m: 60.0
+  lane_width_m: 3.25
+  lanes_per_avenue: 2
+  sidewalk_width_m: 2.0
+  crosswalk_width_m: 2.0
+  stop_line_margin_m: 0.5
+  midblock_crossing_offset_m: 30.0
+  spatial_resolution_m: 1.0
+  kernel_width_m: 2.0
+
+simulation:
+  dt_s: 0.05
+  observable_dt_s: 0.5
+  economic_block_dt_s: 60.0
+  total_duration_s: 3600.0
+  transient_window_s: 600.0
+  snapshot_dt_s: 1.0
+  seed: 12345
+
+arrivals:
+  vehicle_rate_per_approach_hz:
+    N: 0.10
+    S: 0.10
+    E: 0.10
+    W: 0.10
+  pedestrian_rate_per_portal_hz:
+    NW: 0.05
+    NE: 0.05
+    SE: 0.05
+    SW: 0.05
+
+vehicle_idm:
+  desired_speed_mean_mps: 11.1
+  desired_speed_std_mps: 1.0
+  desired_speed_min_mps: 8.0
+  desired_speed_max_mps: 13.9
+  max_accel_mps2: 1.0
+  comfortable_decel_mps2: 2.0
+  headway_time_s: 1.2
+  min_gap_m: 2.0
+  length_m: 4.5
+  delta: 4.0
+
+pedestrian_social:
+  desired_speed_mean_mps: 1.30
+  desired_speed_std_mps: 0.15
+  desired_speed_min_mps: 0.8
+  desired_speed_max_mps: 1.8
+  relaxation_time_s: 0.5
+  repulsion_amplitude_mps2: 2.0
+  repulsion_range_m: 0.30
+  personal_radius_m: 0.30
+  max_accel_mps2: 3.0
+  obstacle_repulsion_amplitude_mps2: 3.0
+  obstacle_repulsion_range_m: 0.25
+  waypoint_tolerance_m: 0.35
+
+signals:
+  ns_green_s: 30.0
+  ns_clearance_s: 3.0
+  ew_green_s: 30.0
+  ew_clearance_s: 3.0
+  pedestrian_green_s: 18.0
+  pedestrian_clearance_s: 6.0
+
+gap_acceptance:
+  enable_unsignalized_crossings: true
+  gap_margin_mean_s: 1.0
+  gap_margin_std_s: 0.25
+  gap_margin_min_s: 0.5
+  gap_margin_max_s: 1.5
+  safe_margin_s: 0.5
+  clear_margin_s: 0.5
+  logistic_scale_s: 0.5
+
+choice:
+  attractiveness_exponent_a: 1.0
+  cost_sensitivity_beta_inv_s: 0.02
+  unsignalized_penalty_s: 0.0
+
+commerce:
+  w_ref_m2: 100.0
+  initial_size_w:
+    NW: 1.0
+    NE: 1.0
+    SE: 1.0
+    SW: 1.0
+  base_service_rate_hz: 0.10
+  base_queue_capacity: 8
+  revenue_per_purchase:
+    NW: 1.0
+    NE: 1.0
+    SE: 1.0
+    SW: 1.0
+  fixed_cost_per_s:
+    NW: 0.01
+    NE: 0.01
+    SE: 0.01
+    SW: 0.01
+  proportional_cost_per_s:
+    NW: 0.02
+    NE: 0.02
+    SE: 0.02
+    SW: 0.02
+  ref_profit_per_s: 0.05
+  adaptation_rate_epsilon_inv_s: 0.0002777777777777778 # 1 / 3600 s^-1
+  close_threshold_w: 0.10

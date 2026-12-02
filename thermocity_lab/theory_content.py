@@ -1,0 +1,472 @@
+"""Contenido teórico conciso, preciso y visual para ThermoCity Lab.
+
+Conserva las ecuaciones fundamentales, variables, interpretación física/matemática,
+conexión con la simulación, discrepancias o límites documentados y bibliografía,
+presentándolos en tarjetas didácticas compactas y calculadoras interactivas basadas
+en `thermocity.theory`.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List
+
+import numpy as np
+
+from thermocity_lab import ensure_thermocity_path
+
+ensure_thermocity_path()
+
+from thermocity.config import ThermoCityConfig  # noqa: E402
+from thermocity.theory import (  # noqa: E402
+    ReducedEconomyParams,
+    adams_tanner_gap_delay_s,
+    analyze_symmetric_stability,
+    compare_inclusive_cost_normalization,
+    exponential_interarrival_pdf,
+    idm_equilibrium_spacing,
+    idm_fundamental_diagram,
+    poisson_pmf,
+    solve_mm1k_stationary,
+    solve_reduced_profit_ode,
+    theoretical_gap_acceptance_curve,
+    theoretical_signal_delay_s,
+)
+
+
+THEORY_CARDS: List[Dict[str, Any]] = [
+    {
+        "id": "poisson",
+        "number": "01",
+        "title": "Llegadas estocásticas y procesos de Poisson",
+        "tag": "Fronteras abiertas",
+        "equation_html": (
+            "<div class='eq-main'>P(N(t + Δt) − N(t) = k) = e<sup>−λΔt</sup> · (λΔt)<sup>k</sup> / k!</div>"
+            "<div class='eq-sub'>f<sub>T</sub>(t) = λ e<sup>−λt</sup> &nbsp;&nbsp;|&nbsp;&nbsp; "
+            "N<sub>presente</sub>(t) = N<sub>0</sub> + N<sub>entrada</sub>(0,t) − N<sub>salida</sub>(0,t)</div>"
+        ),
+        "represents": [
+            "<b>λ<sub>v,r</sub>, λ<sub>p,i</sub></b> [agentes/s]: tasas estacionarias de llegada por acceso vehicular o portal peatonal.",
+            "<b>Δt</b> [s]: paso microscópico (0.05 s); el tiempo entre llegadas <i>T</i> sigue una distribución exponencial de media 1/λ.",
+            "<b>N<sub>presente</sub>(t)</b>: balance exacto de conservación en fronteras abiertas sin rebote.",
+        ],
+        "purpose": (
+            "Inyecta vehículos y peatones de forma aleatoria e independiente en cada frontera abierta. "
+            "Nota científica: <b>λ<sub>p</sub></b> es una tasa de llegada en peatones/s, no un potencial químico físico (μ), "
+            "porque ThermoCity es un sistema abierto fuera del equilibrio."
+        ),
+        "observed": (
+            "Contadores de entradas/salidas en la barra superior, gráficos de vehículos y peatones en el tiempo "
+            "y el experimento E2 de barrido de λ<sub>p</sub>."
+        ),
+        "interactive_kind": "poisson",
+        "references": [
+            "Wilson, A. G. (2009). The 'Thermodynamics' of the City. Springer. DOI: 10.1007/978-3-642-01554-0_2",
+            "Kingman, J. F. C. (1993). Poisson Processes. Oxford University Press.",
+        ],
+    },
+    {
+        "id": "idm",
+        "number": "02",
+        "title": "Dinámica vehicular longitudinal (IDM)",
+        "tag": "Tráfico vehicular",
+        "equation_html": (
+            "<div class='eq-main'>dv<sub>n</sub>/dt = a<sub>n</sub> [ 1 − (v<sub>n</sub> / v<sub>n</sub><sup>0</sup>)<sup>δ</sup> − (s<sub>n</sub>* / s<sub>n</sub>)<sup>2</sup> ]</div>"
+            "<div class='eq-sub'>s<sub>n</sub>* = s<sub>0</sub> + max(0, v<sub>n</sub>T + v<sub>n</sub>Δv<sub>n</sub> / (2√(a<sub>n</sub>b)))"
+            " &nbsp;&nbsp;|&nbsp;&nbsp; s<sub>eq</sub>(v) = (s<sub>0</sub> + vT) / √(1 − (v/v<sup>0</sup>)<sup>δ</sup>)</div>"
+        ),
+        "represents": [
+            "<b>v<sub>n</sub>, v<sub>n</sub><sup>0</sup></b> [m/s]: velocidad actual y velocidad deseada libre (media 11.1 m/s).",
+            "<b>s<sub>n</sub>, Δv<sub>n</sub></b> [m, m/s]: brecha neta parachoques-a-parachoques respecto al líder (o línea de parada roja) y diferencia de velocidad.",
+            "<b>a, b, T, s<sub>0</sub>, δ</b>: aceleración máxima (1.0 m/s²), desaceleración cómoda (2.0 m/s²), tiempo de avance (1.2 s), brecha mínima (2.0 m) y exponente (4).",
+        ],
+        "purpose": (
+            "Gobierna la aceleración, seguimiento de pelotones, formación de colas y detención ante luz roja (tratada como líder virtual estacionario en la línea de parada). "
+            "En la implementación numérica, la aceleración se acota a [−4b, a] con resguardo balístico anticolisión."
+        ),
+        "observed": (
+            "Luces de freno rojas y colas vehiculares en la intersección animada, velocidad media y colas por carril en Análisis."
+        ),
+        "interactive_kind": "idm",
+        "references": [
+            "Treiber, M., Hennecke, A., & Helbing, D. (2000). Congested Traffic States in Empirical Observations and Microscopic Simulations. Phys. Rev. E, 62(2), 1805–1824.",
+        ],
+    },
+    {
+        "id": "social_force",
+        "number": "03",
+        "title": "Fuerzas sociales y movimiento peatonal 2D",
+        "tag": "Movilidad peatonal",
+        "equation_html": (
+            "<div class='eq-main'>dv<sub>i</sub>/dt = (v<sub>i</sub><sup>0</sup> e<sub>i</sub> − v<sub>i</sub>) / τ<sub>i</sub> + Σ<sub>j≠i</sub> f<sub>ij</sub> + Σ<sub>B</sub> f<sub>iB</sub></div>"
+            "<div class='eq-sub'>f<sub>ij</sub> = A<sub>soc</sub> exp((r<sub>ij</sub> − d<sub>ij</sub>) / B<sub>soc</sub>) n<sub>ij</sub>"
+            " &nbsp;&nbsp;|&nbsp;&nbsp; r<sub>ij</sub> = r<sub>i</sub> + r<sub>j</sub></div>"
+        ),
+        "represents": [
+            "<b>v<sub>i</sub><sup>0</sup> e<sub>i</sub></b> [m/s]: velocidad deseada (media 1.30 m/s) orientada hacia el siguiente nodo de la ruta peatonal.",
+            "<b>τ<sub>i</sub></b> [s]: tiempo de relajación hacia la dirección objetivo (0.5 s).",
+            "<b>A<sub>soc</sub>, B<sub>soc</sub>, r<sub>i</sub></b>: amplitud (2.0 m/s²), alcance (0.30 m) y radio personal (0.30 m). Son aceleraciones fenomenológicas, no fuerzas newtonianas conservativas.",
+        ],
+        "purpose": (
+            "Guía a los peatones por aceras en L y pasos peatonales evitando solapamientos y esquinas de edificios. "
+            "En ThermoCity Lab se añaden correcciones geométricas documentadas (giro alrededor de esquinas y reparto por carriles en espera de bordillo) con aceleración limitada a a<sub>max</sub> y velocidad a 1.4 v<sub>i</sub><sup>0</sup>."
+        ),
+        "observed": (
+            "Trayectorias suaves de peatones sobre aceras, pasos cebra y cruces de deseo en la escena 2D."
+        ),
+        "interactive_kind": "social_force",
+        "references": [
+            "Helbing, D., & Molnár, P. (1995). Social force model for pedestrian dynamics. Phys. Rev. E, 51(5), 4282–4286.",
+        ],
+    },
+    {
+        "id": "signals_gaps",
+        "number": "04",
+        "title": "Semáforos protegidos y aceptación de brechas",
+        "tag": "Control e interacción",
+        "equation_html": (
+            "<div class='eq-main'>E[T<sup>signal</sup>] = (C − G<sub>eff</sub>)<sup>2</sup> / (2C) &nbsp;&nbsp;|&nbsp;&nbsp; "
+            "P<sub>acc</sub>(g | i) = 1 / [1 + exp(−(g − g<sub>c,i</sub>) / σ<sub>g</sub>)] si g ≥ T<sub>cross,i</sub> + t<sub>safe</sub></div>"
+            "<div class='eq-sub'>E[T<sup>gap</sup>] = (e<sup>Λ<sub>opp</sub>g<sub>c</sub></sup> − 1 − Λ<sub>opp</sub>g<sub>c</sub>) / Λ<sub>opp</sub>"
+            " &nbsp;&nbsp;|&nbsp;&nbsp; g<sub>c,i</sub> = L<sub>cross</sub>/v<sub>i</sub><sup>0</sup> + t<sub>clear</sub> + h<sub>i</sub></div>"
+        ),
+        "represents": [
+            "<b>C, G<sub>eff</sub></b> [s]: duración del ciclo semafórico (90 s base) y ventana verde peatonal efectiva.",
+            "<b>g, g<sub>c,i</sub></b> [s]: brecha vehicular común disponible en ambos carriles opuestos y brecha crítica individual (margen h<sub>i</sub>, escala σ<sub>g</sub>).",
+            "<b>Λ<sub>opp</sub></b> [veh/s]: tasa vehicular agregada en los dos sentidos opuestos (usada en la fórmula de Adams/Tanner para estimar rutas a priori).",
+        ],
+        "purpose": (
+            "Separa en el tiempo los flujos vehiculares y peatonales en la intersección (ciclo de 6 etapas) y modela la decisión estocástica en los 4 cruces de deseo a mitad de brazo. "
+            "Nota: TTC y PET son proxies cinemáticos de proximidad temporal, no probabilidades reales de accidente."
+        ),
+        "observed": (
+            "Estado de semáforos y contador de fase en la pantalla principal; proporción de cruces señalizados vs. brechas y tiempos de espera en Análisis y E3/E4."
+        ),
+        "interactive_kind": "gaps",
+        "references": [
+            "Tanner, J. C. (1951). The Delay to Pedestrians Crossing a Road. Biometrika, 38(3–4), 383–392.",
+            "Theofilatos et al. (2021). Review and meta-analysis of pedestrian gap acceptance. J. Transport & Health, 22, 101108.",
+        ],
+    },
+    {
+        "id": "logit",
+        "number": "05",
+        "title": "Elección de destinos y rutas (Wilson–Logit)",
+        "tag": "Interacción espacial",
+        "equation_html": (
+            "<div class='eq-main'>P(j | i) = (w<sub>j</sub><sup>a</sup> e<sup>−β C*<sub>ij</sub></sup>) / Σ<sub>k∈J<sub>i</sub></sub> (w<sub>k</sub><sup>a</sup> e<sup>−β C*<sub>ik</sub></sup>)</div>"
+            "<div class='eq-sub'>C*<sub>ij</sub> = −(1/β) ln[ (1/|R<sub>ij</sub>|) Σ<sub>r∈R<sub>ij</sub></sub> e<sup>−β C<sub>ijr</sub></sup> ]"
+            " &nbsp;&nbsp;|&nbsp;&nbsp; C<sub>ijr</sub> = T<sup>walk</sup> + E[T<sup>signal</sup>] + E[T<sup>gap</sup>] + E[T<sup>queue</sup>]</div>"
+        ),
+        "represents": [
+            "<b>w<sub>j</sub> = W<sub>j</sub>/W<sub>ref</sub></b> [-]: tamaño normalizado del local <i>j</i>; <b>a</b> [-] es el exponente de atractivo comercial.",
+            "<b>β</b> [s⁻¹]: sensibilidad al costo temporal generalizado (1/β es escala de dispersión de elección, <b>no</b> temperatura física).",
+            "<b>C*<sub>ij</sub></b> [s]: costo inclusivo normalizado por |R<sub>ij</sub>| para evitar sesgo artificial por multiplicidad de rutas; E[T<sup>queue</sup><sub>j</sub>] = (n<sub>j</sub> + 1)/μ<sub>j</sub>.",
+        ],
+        "purpose": (
+            "Conecta el modelo gravitatorio de máxima entropía de Wilson con la utilidad aleatoria de McFadden. "
+            "Solo considera comercios abiertos y no saturados (n<sub>j</sub> &lt; K<sub>j</sub>) al instante de entrar por el portal; si se llena durante el camino, al llegar se registra demanda perdida."
+        ),
+        "observed": (
+            "Distinción entre elecciones en portal, visitas físicas y compras efectivas en Análisis y experimentos E5/E6/E7."
+        ),
+        "interactive_kind": "logit",
+        "references": [
+            "Wilson, A. G. (1967, 1970). Entropy in Urban and Regional Modelling.",
+            "McFadden, D. (1974). Conditional Logit Analysis of Qualitative Choice Behavior.",
+            "Anas, A. (1983). Discrete choice theory, information theory and the multinomial logit and gravity models. Transp. Res. B.",
+        ],
+    },
+    {
+        "id": "queues",
+        "number": "06",
+        "title": "Colas finitas de servicio (M/M/1/K)",
+        "tag": "Capacidad comercial",
+        "equation_html": (
+            "<div class='eq-main'>K<sub>j</sub>(w<sub>j</sub>) = max(1, ⌈K<sub>0</sub> w<sub>j</sub>⌉), &nbsp;&nbsp; μ<sub>j</sub>(w<sub>j</sub>) = μ<sub>0</sub> w<sub>j</sub></div>"
+            "<div class='eq-sub'>π<sub>n</sub> = (1 − ρ<sub>j</sub>)/(1 − ρ<sub>j</sub><sup>K<sub>j</sub>+1</sup>) · ρ<sub>j</sub><sup>n</sup> (ρ<sub>j</sub> = λ<sub>j</sub>/μ<sub>j</sub> ≠ 1)"
+            " &nbsp;&nbsp;|&nbsp;&nbsp; P<sub>block</sub> = π<sub>K<sub>j</sub></sub> &nbsp;&nbsp;|&nbsp;&nbsp; L<sub>j</sub> = λ<sub>eff,j</sub> W<sub>j</sub></div>"
+        ),
+        "represents": [
+            "<b>K<sub>j</sub></b> [clientes]: capacidad máxima del local (cliente en atención + fila); si <i>n<sub>j</sub> = K<sub>j</sub></i>, la llegada se rechaza como demanda perdida.",
+            "<b>μ<sub>j</sub></b> [clientes/s]: tasa de servicio exponencial proporcional al tamaño <i>w<sub>j</sub></i>.",
+            "<b>π<sub>n</sub>, P<sub>block</sub></b>: referencia estacionaria de nacimiento y muerte. El simulador procesa eventos discretos FIFO explícitos, no sustituye la cola por la fórmula cerrada.",
+        ],
+        "purpose": (
+            "Introduce congestión física en el punto de venta: a diferencia del modelo clásico sin colas de Harris–Wilson, la espera (n<sub>j</sub>+1)/μ<sub>j</sub> y los rechazos frenan la captura monopólica ilimitada."
+        ),
+        "observed": (
+            "Barras de ocupación occ/K<sub>j</sub> sobre cada esquina, demanda perdida y series de ocupación de colas en Análisis y E2."
+        ),
+        "interactive_kind": "mm1k",
+        "references": [
+            "Little, J. D. C. (1961). A Proof for the Queuing Formula: L = λW. Operations Research, 9(3), 383–387.",
+            "Gross, D. et al. (2008). Fundamentals of Queueing Theory (4th ed.). Wiley.",
+        ],
+    },
+    {
+        "id": "economy",
+        "number": "07",
+        "title": "Evolución económica lenta y estabilidad",
+        "tag": "Dinámica comercial",
+        "equation_html": (
+            "<div class='eq-main'>w<sub>j</sub><sup>k+1</sup> = w<sub>j</sub><sup>k</sup> · exp( ε ΔT<sub>e</sub> P<sub>j</sub><sup>k</sup> / P<sub>ref</sub> )</div>"
+            "<div class='eq-sub'>P<sub>j</sub> = p<sub>j</sub>Q<sub>j</sub> − (c<sub>0,j</sub> + c<sub>1,j</sub>w<sub>j</sub>) &nbsp;&nbsp;|&nbsp;&nbsp; "
+            "Π<sub>j</sub> = Q<sub>j</sub> / (W<sub>ref</sub> w<sub>j</sub>) &nbsp;&nbsp;|&nbsp;&nbsp; "
+            "a<sub>c</sub> = 1 − 4c<sub>0</sub> / (pΛ)</div>"
+        ),
+        "represents": [
+            "<b>Q<sub>j</sub></b> [cli/s]: compras efectivamente completadas en el bloque ΔT<sub>e</sub> = 60 s dividido por ΔT<sub>e</sub> (nunca elecciones ni llegadas fallidas).",
+            "<b>Π<sub>j</sub></b> [cli/(s·m²)]: productividad por unidad de superficie; crecer en tamaño w<sub>j</sub> puede bajar Π<sub>j</sub> si Q<sub>j</sub> crece menos.",
+            "<b>P<sub>j</sub>, ε, w<sub>close</sub></b>: beneficio neto [créd/s], tasa de adaptación (1/3600 s⁻¹) y umbral de cierre irreversible (0.10).",
+        ],
+        "purpose": (
+            "Actualiza lentamente el tamaño de cada comercio al cierre de cada bloque ΔT<sub>e</sub>. En el límite reducido analítico (4 tiendas idénticas sin colas), "
+            "la presencia de costo fijo c<sub>0</sub> &gt; 0 reduce el umbral transversal a a<sub>c</sub> &lt; 1, demostrando que a = 1 no es universal."
+        ),
+        "observed": (
+            "Evolución temporal de w<sub>j</sub>(t), beneficio P<sub>j</sub>, productividad Π<sub>j</sub> y diagramas de bifurcación en E6 y E7."
+        ),
+        "interactive_kind": "economy",
+        "references": [
+            "Harris, B., & Wilson, A. G. (1978). Equilibrium values and dynamics of attractiveness terms. Environment and Planning A, 10(4), 371–388.",
+            "Strogatz, S. H. (2015). Nonlinear Dynamics and Chaos. Westview Press.",
+        ],
+    },
+    {
+        "id": "concentration",
+        "number": "08",
+        "title": "Concentración comercial, campos y ensambles",
+        "tag": "Observables macroscópicos",
+        "equation_html": (
+            "<div class='eq-main'>S<sub>norm</sub> = −(1/ln 4) Σ<sub>j</sub> p<sub>j</sub> ln p<sub>j</sub> &nbsp;&nbsp;|&nbsp;&nbsp; "
+            "H = Σ<sub>j</sub> p<sub>j</sub><sup>2</sup> &nbsp;&nbsp;|&nbsp;&nbsp; "
+            "m = √[ (4/3) Σ<sub>j</sub> (p<sub>j</sub> − 1/4)<sup>2</sup> ]</div>"
+            "<div class='eq-sub'>m<sup>2</sup> = (4/3)(H − 1/4) &nbsp;&nbsp;|&nbsp;&nbsp; "
+            "ρ<sub>α</sub>(x,t) = Σ<sub>n</sub> K<sub>h</sub>(x − x<sub>n</sub>(t)), &nbsp; J<sub>α</sub>(x,t) = Σ<sub>n</sub> v<sub>n</sub>(t) K<sub>h</sub>(x − x<sub>n</sub>(t))</div>"
+        ),
+        "represents": [
+            "<b>p<sub>j</sub> = Q<sub>j</sub> / Σ<sub>k</sub> Q<sub>k</sub></b>: participación efectiva de mercado en compras completadas (indefinida cuando ΣQ<sub>k</sub> = 0).",
+            "<b>S<sub>norm</sub> ∈ [0,1], H ∈ [0.25,1], m ∈ [0,1]</b>: reparto uniforme da S<sub>norm</sub>=1, H=0.25, m=0; monopolio da S<sub>norm</sub>=0, H=1, m=1.",
+            "<b>ρ<sub>α</sub>, J<sub>α</sub></b>: campos suavizados con núcleo gaussiano (h=2 m). Con 4 locales finitos hablamos de regímenes o ruptura de simetría, no de transición de fase termodinámica estricta.",
+        ],
+        "purpose": (
+            "Cuantifica si el sistema permanece equilibrado o concentra ventas en una esquina. En ensambles multi-semilla se registra el orden m<sup>(r)</sup> por realización y el ganador, porque el promedio de 4 curvas simétricas ocultaría la ruptura espontánea."
+        ),
+        "observed": (
+            "Indicadores S<sub>norm</sub>, H y m en Análisis, mapa de densidad ρ sobre el canvas y distribución de ganadores en el experimento de ensambles."
+        ),
+        "interactive_kind": "concentration",
+        "references": [
+            "Shannon, C. E. (1948). A Mathematical Theory of Communication. Bell Syst. Tech. J.",
+            "Hirschman, A. O. (1964). The Paternity of an Index. American Economic Review, 54(5), 761.",
+            "Silverman, B. W. (1986). Density Estimation for Statistics and Data Analysis. Chapman & Hall.",
+        ],
+    },
+]
+
+
+MODEL_IMPLEMENTATION_NOTES: List[Dict[str, str]] = [
+    {
+        "topic": "Conservación en el motor y pasos deterministas",
+        "detail": (
+            "Cada paso Δt = 0.05 s ejecuta el orden exacto de 8 etapas: señales → llegadas Poisson → "
+            "IDM vehicular → decisiones/cruces y fuerzas sociales peatonales → servicio en colas M/M/1/K → "
+            "eventos → observables → actualización económica al cierre de cada bloque ΔT_e = 60 s."
+        ),
+    },
+    {
+        "topic": "Correcciones documentadas del movimiento peatonal en ThermoCity Lab",
+        "detail": (
+            "(1) Se filtran rutas redundantes que cruzaban la vía dos veces para visitar el comercio de la misma esquina (n_cross == min_cross). "
+            "(2) En aceras en L, si el destino está en el brazo perpendicular, el peatón rodea la esquina del edificio antes de avanzar recto. "
+            "(3) Los peatones esperando en bordillo se reparten a lo ancho de los 2 m del paso peatonal para evitar bloqueos mutuos, y la tolerancia de fin de cruce mide el plano de llegada del bordillo opuesto."
+        ),
+    },
+    {
+        "topic": "Correspondencia exacta ecuación ↔ código",
+        "detail": (
+            "Las ecuaciones mostradas corresponden exactamente a las implementadas en `thermocity` y `thermocity_lab/physics.py`. "
+            "Cuando existe una cota numérica de estabilidad (ej. aceleración IDM en [−4b, a], velocidad peatonal ≤ 1.4 v_i^0, exponente económico en [−20, 20], techo 300 s en estimador a priori de Tanner en route_choice.py), se indica explícitamente."
+        ),
+    },
+]
+
+
+def evaluate_theory_calculator(kind: str, params: Dict[str, float], cfg: ThermoCityConfig) -> Dict[str, Any]:
+    """Compute exact analytical curves using `thermocity.theory` for interactive theory cards."""
+    if kind == "poisson":
+        lam = max(0.01, float(params.get("lam", 0.10)))
+        dt = max(0.05, float(params.get("dt", 2.0)))
+        k = np.arange(0, 10)
+        pmf = poisson_pmf(k, lam * dt)
+        t_max = max(5.0, 5.0 / lam)
+        t_grid = np.linspace(0.0, t_max, 80)
+        pdf = exponential_interarrival_pdf(t_grid, lam)
+        return {
+            "kind": "poisson",
+            "summary": f"Media en Δt: λ·Δt = {lam * dt:.3f} | Tiempo medio entre llegadas: {1.0 / lam:.2f} s",
+            "x1": k.tolist(),
+            "y1": np.round(pmf, 5).tolist(),
+            "x2": np.round(t_grid, 3).tolist(),
+            "y2": np.round(pdf, 5).tolist(),
+        }
+
+    if kind == "idm":
+        v0 = float(params.get("v0", cfg.vehicle_idm.desired_speed_mean_mps))
+        headway = float(params.get("T", cfg.vehicle_idm.headway_time_s))
+        idm_mod = cfg.vehicle_idm.model_copy(
+            update={
+                "desired_speed_mean_mps": max(cfg.vehicle_idm.desired_speed_min_mps, min(cfg.vehicle_idm.desired_speed_max_mps, v0)),
+                "headway_time_s": headway,
+            }
+        )
+        v_grid, k_dens, q_flow = idm_fundamental_diagram(idm_mod, n_points=80)
+        s_eq = idm_equilibrium_spacing(v_grid, idm_mod)
+        q_max_veh_h = float(np.max(q_flow) * 3600.0)
+        k_jam = 1000.0 / (idm_mod.length_m + idm_mod.min_gap_m)
+        return {
+            "kind": "idm",
+            "summary": f"Capacidad estacionaria máx.: {q_max_veh_h:.0f} veh/h/carril | Densidad de atasco: {k_jam:.1f} veh/km",
+            "k_veh_km": np.round(k_dens * 1000.0, 2).tolist(),
+            "q_veh_h": np.round(q_flow * 3600.0, 1).tolist(),
+            "v_mps": np.round(v_grid, 2).tolist(),
+            "s_eq_m": np.round(s_eq, 2).tolist(),
+        }
+
+    if kind == "social_force":
+        amp = float(params.get("amp", cfg.pedestrian_social.repulsion_amplitude_mps2))
+        rng_m = max(0.05, float(params.get("range", cfg.pedestrian_social.repulsion_range_m)))
+        r_ij = 2.0 * cfg.pedestrian_social.personal_radius_m
+        d_grid = np.linspace(0.25, 2.0, 80)
+        f_vals = amp * np.exp((r_ij - d_grid) / rng_m)
+        return {
+            "kind": "social_force",
+            "summary": f"Contacto 2·r = {r_ij:.2f} m → repulsión de contacto = {amp:.2f} m/s²",
+            "d_m": np.round(d_grid, 3).tolist(),
+            "f_mps2": np.round(f_vals, 4).tolist(),
+            "r_ij": r_ij,
+        }
+
+    if kind == "gaps":
+        v0_p = max(0.4, float(params.get("ped_v0", cfg.pedestrian_social.desired_speed_mean_mps)))
+        h_p = float(params.get("h", cfg.gap_acceptance.gap_margin_mean_s))
+        cross_len = 2.0 * cfg.geometry.road_half_width_m
+        g_grid = np.linspace(0.0, 15.0, 100)
+        probs, t_feas, g_crit = theoretical_gap_acceptance_curve(g_grid, cross_len, v0_p, h_p, cfg.gap_acceptance)
+        sig_delay = theoretical_signal_delay_s(cfg.signals, cross_len, v0_p, cfg.gap_acceptance.clear_margin_s)
+        lam_lane = np.linspace(0.01, 0.35, 60)
+        g_eff = max(g_crit, t_feas)
+        gap_delays = [min(120.0, adams_tanner_gap_delay_s(2.0 * float(lv), g_eff)) for lv in lam_lane]
+        return {
+            "kind": "gaps",
+            "summary": f"Factibilidad dura g ≥ {t_feas:.2f} s | g_c = {g_crit:.2f} s | E[T_signal] = {sig_delay:.2f} s",
+            "g_s": np.round(g_grid, 3).tolist(),
+            "p_acc": np.round(probs, 4).tolist(),
+            "t_feas": round(t_feas, 3),
+            "g_crit": round(g_crit, 3),
+            "lam_v": np.round(lam_lane, 4).tolist(),
+            "sig_delay": round(sig_delay, 2),
+            "gap_delays": [round(x, 2) for x in gap_delays],
+        }
+
+    if kind == "logit":
+        w_t = max(0.1, float(params.get("w_ratio", 1.5)))
+        dc = float(params.get("delta_c", 15.0))
+        a_exp = float(params.get("a", cfg.choice.attractiveness_exponent_a))
+        betas = np.linspace(0.0, 0.15, 80)
+        probs = []
+        for b in betas:
+            la = a_exp * np.log(w_t) - float(b) * dc
+            m = max(la, 0.0)
+            ea, eb = np.exp(la - m), np.exp(-m)
+            probs.append(float(ea / (ea + eb)))
+        dup = compare_inclusive_cost_normalization(
+            route_costs_store_a=[60.0, 60.0, 60.0],
+            route_costs_store_b=[60.0],
+            w_a=1.0,
+            w_b=1.0,
+            a_exp=a_exp,
+            beta=max(0.005, float(cfg.choice.cost_sensitivity_beta_inv_s)),
+        )
+        return {
+            "kind": "logit",
+            "summary": (
+                f"Invariancia multi-ruta (3 rutas 60 s vs 1 ruta 60 s): P_norm(A) = {dup['p_a_normalized']:.3f} "
+                f"(sin normalizar: {dup['p_a_unnormalized']:.3f})"
+            ),
+            "betas": np.round(betas, 4).tolist(),
+            "probs": np.round(probs, 4).tolist(),
+        }
+
+    if kind == "mm1k":
+        w_q = max(0.2, float(params.get("w", 1.0)))
+        lam_q = max(0.005, float(params.get("lam", 0.05)))
+        k_eff = max(1, int(np.ceil(cfg.commerce.base_queue_capacity * w_q)))
+        mu_eff = cfg.commerce.base_service_rate_hz * w_q
+        pt = solve_mm1k_stationary(lam_q, mu_eff, k_eff)
+        rhos = np.linspace(0.05, 1.8, 70)
+        p_blocks, w_qs = [], []
+        for r in rhos:
+            res = solve_mm1k_stationary(float(r) * mu_eff, mu_eff, k_eff)
+            p_blocks.append(round(res.blocking_prob, 4))
+            w_qs.append(round(res.mean_queue_wait_s, 2))
+        return {
+            "kind": "mm1k",
+            "summary": (
+                f"K_j={k_eff}, μ_j={mu_eff:.3f} cli/s, ρ={pt.rho:.2f} → "
+                f"P_block={pt.blocking_prob:.3f}, L={pt.mean_occupancy:.2f} cli, W_q={pt.mean_queue_wait_s:.1f} s"
+            ),
+            "rhos": np.round(rhos, 3).tolist(),
+            "p_blocks": p_blocks,
+            "w_qs": w_qs,
+        }
+
+    if kind == "economy":
+        lam_e = max(0.05, float(params.get("lam", 0.20)))
+        a_e = float(params.get("a", cfg.choice.attractiveness_exponent_a))
+        c0_e = float(params.get("c0", cfg.commerce.fixed_cost_per_s["NW"]))
+        rp = ReducedEconomyParams(
+            total_demand_rate_lambda_hz=lam_e,
+            attractiveness_exponent_a=a_e,
+            revenue_per_purchase_p=cfg.commerce.revenue_per_purchase["NW"],
+            fixed_cost_c0=c0_e,
+            proportional_cost_c1=cfg.commerce.proportional_cost_per_s["NW"],
+            ref_profit_p_ref=cfg.commerce.ref_profit_per_s,
+            adaptation_rate_epsilon_inv_s=cfg.commerce.adaptation_rate_epsilon_inv_s * 4.0,
+            w_ref_m2=cfg.commerce.w_ref_m2,
+        )
+        stab = analyze_symmetric_stability(rp)
+        t_eval = np.linspace(0.0, 14400.0, 80)
+        traj_w = None
+        if stab.exists_positive_equilibrium and stab.w_star is not None:
+            w0 = np.array([stab.w_star * 1.08, stab.w_star * 0.92, stab.w_star, stab.w_star])
+            traj = solve_reduced_profit_ode(w0, rp, (0.0, 14400.0), t_eval)
+            traj_w = np.round(traj.w_series, 4).T.tolist()
+        return {
+            "kind": "economy",
+            "summary": (
+                f"w* = {stab.w_star:.3f} | a_c = {stab.critical_a_c:.3f} | {stab.regime_label}"
+                if stab.exists_positive_equilibrium and stab.w_star is not None and stab.critical_a_c is not None
+                else stab.regime_label
+            ),
+            "t_s": np.round(t_eval, 1).tolist(),
+            "w_trajectories": traj_w,
+            "w_star": round(stab.w_star, 4) if stab.w_star is not None else None,
+            "a_c": round(stab.critical_a_c, 4) if stab.critical_a_c is not None else None,
+        }
+
+    # concentration
+    alpha = np.linspace(0.0, 1.0, 80)
+    p1 = 0.25 + 0.75 * alpha
+    pr = (1.0 - p1) / 3.0
+    s_vals = -(p1 * np.log(p1) + 3.0 * np.where(pr > 1e-12, pr * np.log(np.maximum(pr, 1e-12)), 0.0)) / np.log(4.0)
+    h_vals = p1 ** 2 + 3.0 * (pr ** 2)
+    m_vals = np.sqrt((4.0 / 3.0) * ((p1 - 0.25) ** 2 + 3.0 * (pr - 0.25) ** 2))
+    return {
+        "kind": "concentration",
+        "summary": "Identidad exacta: m² = (4/3)·(H − 1/4). Reparto uniforme: S_norm=1, H=0.25, m=0; monopolio: S_norm=0, H=1, m=1.",
+        "alpha": np.round(alpha, 3).tolist(),
+        "s_norm": np.round(s_vals, 4).tolist(),
+        "herfindahl": np.round(h_vals, 4).tolist(),
+        "m_order": np.round(m_vals, 4).tolist(),
+    }

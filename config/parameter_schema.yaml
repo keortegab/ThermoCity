@@ -1,0 +1,85 @@
+# Parameter schema, units, and allowed bounds for ThermoCity v0.2
+geometry:
+  arm_length_m: {type: float, unit: m, min: 20.0, max: 300.0}
+  lane_width_m: {type: float, unit: m, min: 2.5, max: 5.0}
+  lanes_per_avenue: {type: int, unit: lanes, min: 2, max: 2}
+  sidewalk_width_m: {type: float, unit: m, min: 1.0, max: 6.0}
+  crosswalk_width_m: {type: float, unit: m, min: 1.0, max: 5.0}
+  stop_line_margin_m: {type: float, unit: m, min: 0.1, max: 5.0}
+  midblock_crossing_offset_m: {type: float, unit: m, min: 10.0, max: 250.0}
+  spatial_resolution_m: {type: float, unit: m, min: 0.25, max: 5.0}
+  kernel_width_m: {type: float, unit: m, min: 0.5, max: 10.0}
+
+simulation:
+  dt_s: {type: float, unit: s, min: 0.005, max: 0.2}
+  observable_dt_s: {type: float, unit: s, min: 0.05, max: 10.0}
+  economic_block_dt_s: {type: float, unit: s, min: 5.0, max: 600.0}
+  total_duration_s: {type: float, unit: s, min: 1.0, max: 86400.0}
+  transient_window_s: {type: float, unit: s, min: 0.0, max: 43200.0}
+  snapshot_dt_s: {type: float, unit: s, min: 0.05, max: 60.0}
+  seed: {type: int, unit: dimension_less, min: 0, max: 2147483647}
+
+arrivals:
+  vehicle_rate_per_approach_hz: {type: map_float, unit: veh/s, min: 0.0, max: 2.0}
+  pedestrian_rate_per_portal_hz: {type: map_float, unit: ped/s, min: 0.0, max: 2.0}
+
+vehicle_idm:
+  desired_speed_mean_mps: {type: float, unit: m/s, min: 1.0, max: 35.0}
+  desired_speed_std_mps: {type: float, unit: m/s, min: 0.0, max: 10.0}
+  desired_speed_min_mps: {type: float, unit: m/s, min: 0.5, max: 35.0}
+  desired_speed_max_mps: {type: float, unit: m/s, min: 1.0, max: 40.0}
+  max_accel_mps2: {type: float, unit: m/s^2, min: 0.1, max: 6.0}
+  comfortable_decel_mps2: {type: float, unit: m/s^2, min: 0.2, max: 8.0}
+  headway_time_s: {type: float, unit: s, min: 0.2, max: 5.0}
+  min_gap_m: {type: float, unit: m, min: 0.5, max: 10.0}
+  length_m: {type: float, unit: m, min: 2.0, max: 15.0}
+  delta: {type: float, unit: dimensionless, min: 1.0, max: 10.0}
+
+pedestrian_social:
+  desired_speed_mean_mps: {type: float, unit: m/s, min: 0.2, max: 3.0}
+  desired_speed_std_mps: {type: float, unit: m/s, min: 0.0, max: 1.0}
+  desired_speed_min_mps: {type: float, unit: m/s, min: 0.2, max: 3.0}
+  desired_speed_max_mps: {type: float, unit: m/s, min: 0.2, max: 4.0}
+  relaxation_time_s: {type: float, unit: s, min: 0.1, max: 3.0}
+  repulsion_amplitude_mps2: {type: float, unit: m/s^2, min: 0.0, max: 20.0}
+  repulsion_range_m: {type: float, unit: m, min: 0.05, max: 2.0}
+  personal_radius_m: {type: float, unit: m, min: 0.1, max: 1.0}
+  max_accel_mps2: {type: float, unit: m/s^2, min: 0.5, max: 15.0}
+  obstacle_repulsion_amplitude_mps2: {type: float, unit: m/s^2, min: 0.0, max: 20.0}
+  obstacle_repulsion_range_m: {type: float, unit: m, min: 0.05, max: 2.0}
+  waypoint_tolerance_m: {type: float, unit: m, min: 0.05, max: 2.0}
+
+signals:
+  ns_green_s: {type: float, unit: s, min: 5.0, max: 180.0}
+  ns_clearance_s: {type: float, unit: s, min: 1.0, max: 20.0}
+  ew_green_s: {type: float, unit: s, min: 5.0, max: 180.0}
+  ew_clearance_s: {type: float, unit: s, min: 1.0, max: 20.0}
+  pedestrian_green_s: {type: float, unit: s, min: 5.0, max: 120.0}
+  pedestrian_clearance_s: {type: float, unit: s, min: 1.0, max: 20.0}
+
+gap_acceptance:
+  enable_unsignalized_crossings: {type: bool, unit: dimensionless}
+  gap_margin_mean_s: {type: float, unit: s, min: 0.0, max: 5.0}
+  gap_margin_std_s: {type: float, unit: s, min: 0.0, max: 2.0}
+  gap_margin_min_s: {type: float, unit: s, min: 0.0, max: 5.0}
+  gap_margin_max_s: {type: float, unit: s, min: 0.0, max: 10.0}
+  safe_margin_s: {type: float, unit: s, min: 0.0, max: 5.0}
+  clear_margin_s: {type: float, unit: s, min: 0.0, max: 5.0}
+  logistic_scale_s: {type: float, unit: s, min: 0.05, max: 5.0}
+
+choice:
+  attractiveness_exponent_a: {type: float, unit: dimensionless, min: 0.0, max: 5.0}
+  cost_sensitivity_beta_inv_s: {type: float, unit: 1/s, min: 0.0, max: 1.0}
+  unsignalized_penalty_s: {type: float, unit: s, min: 0.0, max: 300.0}
+
+commerce:
+  w_ref_m2: {type: float, unit: m^2, min: 1.0, max: 10000.0}
+  initial_size_w: {type: map_float, unit: dimensionless, min: 0.11, max: 50.0}
+  base_service_rate_hz: {type: float, unit: customers/s, min: 0.01, max: 5.0}
+  base_queue_capacity: {type: int, unit: customers, min: 1, max: 200}
+  revenue_per_purchase: {type: map_float, unit: credits/customer, min: 0.0, max: 1000.0}
+  fixed_cost_per_s: {type: map_float, unit: credits/s, min: 0.0, max: 100.0}
+  proportional_cost_per_s: {type: map_float, unit: credits/s, min: 0.0, max: 100.0}
+  ref_profit_per_s: {type: float, unit: credits/s, min: 0.0001, max: 100.0}
+  adaptation_rate_epsilon_inv_s: {type: float, unit: 1/s, min: 0.0, max: 0.1}
+  close_threshold_w: {type: float, unit: dimensionless, min: 0.01, max: 1.0}

@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ThermoCity Lab — Laboratorio Urbano Interactivo</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">TC</div>
+      <div>
+        <h1>ThermoCity Lab</h1>
+        <p class="subtitle">Laboratorio interactivo de intersección urbana, movilidad multimodal y dinámica comercial</p>
+      </div>
+    </div>
+
+    <nav class="main-nav" aria-label="Navegación del laboratorio">
+      <button class="nav-btn active" data-tab="sim">Simulación en vivo</button>
+      <button class="nav-btn" data-tab="analysis">Análisis y gráficas</button>
+      <button class="nav-btn" data-tab="experiments">Experimentos</button>
+      <button class="nav-btn" data-tab="theory">Teoría y ecuaciones</button>
+    </nav>
+
+    <div class="conn-pill" id="connPill" title="Estado de conexión en tiempo real con el motor Python">
+      <span class="dot" id="connDot"></span>
+      <span id="connText">Conectando...</span>
+    </div>
+  </header>
+
+  <!-- ==================== VISTA 1: SIMULACIÓN EN VIVO ==================== -->
+  <main class="view active" id="view-sim">
+    <section class="sim-toolbar">
+      <div class="playback-group">
+        <button id="btnPlayPause" class="btn btn-primary">▶ Iniciar</button>
+        <button id="btnStep" class="btn btn-secondary" title="Avanzar 10 segundos simulados">⏭ +10 s</button>
+        <button id="btnReset" class="btn btn-secondary" title="Reiniciar simulación con la configuración actual">↺ Reiniciar</button>
+        <div class="speed-group" title="Velocidad de simulación física">
+          <span>Velocidad:</span>
+          <button class="speed-btn" data-speed="0.5">0.5×</button>
+          <button class="speed-btn active" data-speed="1">1×</button>
+          <button class="speed-btn" data-speed="2">2×</button>
+          <button class="speed-btn" data-speed="5">5×</button>
+          <button class="speed-btn" data-speed="10">10×</button>
+        </div>
+      </div>
+
+      <div class="time-group">
+        <div class="time-readout">
+          <span class="label">Tiempo:</span>
+          <strong id="kpiTime">0.0 s</strong>
+          <span class="muted">/ <span id="kpiHorizon">3600</span> s</span>
+        </div>
+        <div class="progress-track" aria-label="Progreso de simulación">
+          <div class="progress-fill" id="simProgressFill"></div>
+        </div>
+        <button id="btnSaveRun" class="btn btn-outline" title="Guardar corrida actual en results/">💾 Guardar</button>
+      </div>
+    </section>
+
+    <section class="kpi-strip">
+      <div class="kpi-card">
+        <span class="kpi-label">Vehículos</span>
+        <strong class="kpi-val" id="kpiVeh">0</strong>
+        <span class="kpi-sub" id="kpiVehSub">Entr: 0 · Sal: 0</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Peatones</span>
+        <strong class="kpi-val" id="kpiPed">0</strong>
+        <span class="kpi-sub" id="kpiPedSub">Entr: 0 · Sal: 0</span>
+      </div>
+      <div class="kpi-card accent-green">
+        <span class="kpi-label">Cruzando ahora</span>
+        <strong class="kpi-val" id="kpiCrossing">0</strong>
+        <span class="kpi-sub" id="kpiWaiting">Esperando cruce: 0</span>
+      </div>
+      <div class="kpi-card accent-amber">
+        <span class="kpi-label">Colas activas</span>
+        <strong class="kpi-val" id="kpiQueues">0</strong>
+        <span class="kpi-sub" id="kpiQueuesSub">Veh: 0 · Tiendas: 0</span>
+      </div>
+      <div class="kpi-card accent-blue">
+        <span class="kpi-label">Compras efectivas</span>
+        <strong class="kpi-val" id="kpiPurchases">0</strong>
+        <span class="kpi-sub" id="kpiLost">Demanda perdida: 0</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Semáforo activo</span>
+        <strong class="kpi-val kpi-phase" id="kpiSignalPhase">NS_GREEN</strong>
+        <span class="kpi-sub" id="kpiSignalRem">Restante: 30.0 s</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Concentración (m / S)</span>
+        <strong class="kpi-val" id="kpiSym">N/D</strong>
+        <span class="kpi-sub" id="kpiEntropy">Entropía S_norm: N/D</span>
+      </div>
+    </section>
+
+    <section class="sim-workspace">
+      <div class="canvas-stage">
+        <canvas id="intersectionCanvas"></canvas>
+
+        <!-- HUD superior izquierdo: estado semáforo y leyenda -->
+        <div class="hud-top-left">
+          <div class="signal-pill" id="hudSignalPill">
+            <span class="sig-dot" id="hudSigDot"></span>
+            <span id="hudSignalText">Verde Norte–Sur · 30.0 s</span>
+          </div>
+          <div class="legend-strip">
+            <span><i class="swatch" style="background:#2563eb"></i>Caminando</span>
+            <span><i class="swatch" style="background:#f59e0b"></i>Esperando</span>
+            <span><i class="swatch" style="background:#10b981"></i>Cruzando</span>
+            <span><i class="swatch" style="background:#64748b"></i>Saliendo</span>
+            <span><i class="swatch" style="background:#ef4444"></i>Frenando</span>
+          </div>
+        </div>
+
+        <!-- HUD inferior: cámara, capas y telemetría real de rendimiento -->
+        <div class="hud-bottom">
+          <div class="cam-controls">
+            <button class="hud-btn" id="btnCamCenter" title="Enfocar intersección y cruces de deseo">Vista central</button>
+            <button class="hud-btn" id="btnCamInter" title="Acercar a la intersección y tiendas">Cruce</button>
+            <button class="hud-btn" id="btnCamFull" title="Ver los 120 m completos">Completa</button>
+            <button class="hud-btn" id="btnZoomIn" title="Acercar">+</button>
+            <button class="hud-btn" id="btnZoomOut" title="Alejar">−</button>
+          </div>
+          <div class="overlay-toggles">
+            <label><input type="checkbox" id="chkArrows" checked /> Carriles</label>
+            <label><input type="checkbox" id="chkWaitZones" checked /> Zonas espera</label>
+            <label><input type="checkbox" id="chkDest" checked /> Destino</label>
+            <label><input type="checkbox" id="chkSpeedCol" /> Vel. color</label>
+            <label><input type="checkbox" id="chkDensity" /> Mapa ρ</label>
+          </div>
+          <div class="perf-pill" id="perfPill" title="Medición en tiempo real del navegador y motor Python">
+            0 FPS · Render 0.0 ms · Física 0.0 ms
+          </div>
+        </div>
+
+        <!-- Tooltip inspector -->
+        <div class="canvas-tooltip hidden" id="canvasTooltip"></div>
+      </div>
+
+      <aside class="controls-panel">
+        <div class="panel-header">
+          <h2>Controles del laboratorio</h2>
+          <button id="btnRestoreBaseline" class="btn-link">Restaurar base</button>
+        </div>
+        <p class="panel-note">Ajusta tasas, preferencias y semáforos en vivo. Los parámetros iniciales (w₀, semilla) se aplican al reiniciar.</p>
+
+        <div class="control-group">
+          <h3>1. Flujos de llegada</h3>
+          <div class="ctrl-item">
+            <div class="ctrl-head">
+              <label for="inpLamV">Tasa vehicular (λ<sub>v</sub>)</label>
+              <span class="ctrl-val" id="valLamV">0.10 veh/s</span>
+            </div>
+            <input type="range" id="inpLamV" min="0" max="0.50" step="0.01" value="0.10" />
+            <small>Vehículos entrantes por segundo en cada acceso (N, S, E, W).</small>
+          </div>
+          <div class="ctrl-item">
+            <div class="ctrl-head">
+              <label for="inpLamP">Tasa peatonal (λ<sub>p</sub>)</label>
+              <span class="ctrl-val" id="valLamP">0.05 peat/s</span>
+            </div>
+            <input type="range" id="inpLamP" min="0" max="0.30" step="0.01" value="0.05" />
+            <small>Peatones entrantes por segundo en cada portal (NW, NE, SE, SW).</small>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <h3>2. Elección y preferencias</h3>
+          <div class="ctrl-item">
+            <div class="ctrl-head">
+              <label for="inpA">Exponente de atractivo (a)</label>
+              <span class="ctrl-val" id="valA">1.00</span>
+            </div>
+            <input type="range" id="inpA" min="0" max="3.0" step="0.05" value="1.0" />
+            <small>Peso del tamaño comercial w<sub>j</sub><sup>a</sup> (adimensional).</small>
+          </div>
+          <div class="ctrl-item">
+            <div class="ctrl-head">
+              <label for="inpBeta">Sensibilidad al costo (β)</label>
+              <span class="ctrl-val" id="valBeta">0.020 s⁻¹</span>
+            </div>
+            <input type="range" id="inpBeta" min="0" max="0.15" step="0.005" value="0.02" />
+            <small>Penalización por tiempo de caminata, espera y cola.</small>
+          </div>
+          <div class="ctrl-item">
+            <div class="ctrl-head">
+              <label>Preferencia / tamaño inicial w<sub>0</sub></label>
+              <button class="btn-mini" id="btnApplyReset">Aplicar y reiniciar</button>
+            </div>
+            <div class="quad-grid">
+              <label>NW <input type="number" id="inpW_NW" min="0.15" max="10" step="0.1" value="1.0" /></label>
+              <label>NE <input type="number" id="inpW_NE" min="0.15" max="10" step="0.1" value="1.0" /></label>
+              <label>SE <input type="number" id="inpW_SE" min="0.15" max="10" step="0.1" value="1.0" /></label>
+              <label>SW <input type="number" id="inpW_SW" min="0.15" max="10" step="0.1" value="1.0" /></label>
+            </div>
+            <small>Asimetría inicial de los cuatro establecimientos (× 100 m²).</small>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <h3>3. Semáforos y cruces</h3>
+          <div class="ctrl-item">
+            <div class="ctrl-head">
+              <label for="inpVehGreen">Verde vehicular N–S / E–W</label>
+              <span class="ctrl-val" id="valVehGreen">30 s</span>
+            </div>
+            <input type="range" id="inpVehGreen" min="8" max="80" step="1" value="30" />
+          </div>
+          <div class="ctrl-item">
+            <div class="ctrl-head">
+              <label for="inpPedGreen">Verde peatonal</label>
+              <span class="ctrl-val" id="valPedGreen">18 s</span>
+            </div>
+            <input type="range" id="inpPedGreen" min="6" max="50" step="1" value="18" />
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="inpUnsig" checked />
+            <span>Permitir cruces de deseo no señalizados</span>
+          </label>
+        </div>
+
+        <div class="control-group">
+          <h3>4. Colas y economía comercial</h3>
+          <div class="ctrl-item">
+            <div class="ctrl-head">
+              <label for="inpK0">Capacidad base de cola (K₀)</label>
+              <span class="ctrl-val" id="valK0">8 cli</span>
+            </div>
+            <input type="range" id="inpK0" min="1" max="30" step="1" value="8" />
+          </div>
+          <div class="ctrl-item">
+            <div class="ctrl-head">
+              <label for="inpMu0">Tasa base de servicio (μ₀)</label>
+              <span class="ctrl-val" id="valMu0">0.10 cli/s</span>
+            </div>
+            <input type="range" id="inpMu0" min="0.02" max="0.40" step="0.01" value="0.10" />
+          </div>
+          <div class="ctrl-item">
+            <div class="ctrl-head">
+              <label for="inpRevP">Ingreso por compra (p)</label>
+              <span class="ctrl-val" id="valRevP">1.0 créd</span>
+            </div>
+            <input type="range" id="inpRevP" min="0.2" max="5.0" step="0.1" value="1.0" />
+          </div>
+          <div class="ctrl-item">
+            <div class="ctrl-head">
+              <label for="inpEpsH">Adaptación económica (ε)</label>
+              <span class="ctrl-val" id="valEpsH">1.0 h⁻¹</span>
+            </div>
+            <input type="range" id="inpEpsH" min="0" max="12" step="0.25" value="1.0" />
+          </div>
+        </div>
+
+        <details class="advanced-box">
+          <summary>Controles avanzados (semilla, costos, brechas)</summary>
+          <div class="advanced-body">
+            <div class="ctrl-item">
+              <div class="ctrl-head">
+                <label for="inpC0">Costo fijo (c₀)</label>
+                <span class="ctrl-val" id="valC0">0.010 créd/s</span>
+              </div>
+              <input type="range" id="inpC0" min="0" max="0.08" step="0.002" value="0.01" />
+            </div>
+            <div class="ctrl-item">
+              <div class="ctrl-head">
+                <label for="inpC1">Costo proporcional (c₁)</label>
+                <span class="ctrl-val" id="valC1">0.020 créd/s</span>
+              </div>
+              <input type="range" id="inpC1" min="0.002" max="0.08" step="0.002" value="0.02" />
+            </div>
+            <div class="ctrl-item">
+              <div class="ctrl-head">
+                <label for="inpGapH">Margen de brecha (h)</label>
+                <span class="ctrl-val" id="valGapH">1.0 s</span>
+              </div>
+              <input type="range" id="inpGapH" min="0.2" max="3.0" step="0.1" value="1.0" />
+            </div>
+            <div class="ctrl-item">
+              <div class="ctrl-head">
+                <label for="inpVehV0">Vel. deseada vehicular</label>
+                <span class="ctrl-val" id="valVehV0">11.1 m/s</span>
+              </div>
+              <input type="range" id="inpVehV0" min="8.0" max="13.9" step="0.2" value="11.1" />
+            </div>
+            <div class="quad-grid">
+              <label>Semilla <input type="number" id="inpSeed" min="0" max="2147483647" step="1" value="12345" /></label>
+              <label>Horizonte [s] <input type="number" id="inpDuration" min="60" max="14400" step="60" value="3600" /></label>
+            </div>
+            <button id="btnApplyAdvReset" class="btn btn-secondary btn-full">Aplicar semilla / horizonte y reiniciar</button>
+          </div>
+        </details>
+      </aside>
+    </section>
+  </main>
+
+  <!-- ==================== VISTA 2: ANÁLISIS Y GRÁFICAS ==================== -->
+  <main class="view" id="view-analysis">
+    <section class="section-header">
+      <div>
+        <h2>Análisis cuantitativo de la simulación</h2>
+        <p class="muted">Series e indicadores construidos exclusivamente desde las salidas reales del motor físico y económico.</p>
+      </div>
+      <div class="action-row">
+        <select id="selSavedRun" title="Cargar una corrida guardada en results/">
+          <option value="">Simulación en vivo actual</option>
+        </select>
+        <button id="btnRefreshAnalysis" class="btn btn-secondary">↻ Actualizar gráficas</button>
+        <a id="btnExportCsv" class="btn btn-outline" href="/api/export/csv" download>⬇ Exportar CSV</a>
+      </div>
+    </section>
+
+    <section class="charts-grid">
+      <div class="chart-card"><canvas id="chAgents"></canvas></div>
+      <div class="chart-card"><canvas id="chWaitTime"></canvas></div>
+      <div class="chart-card"><canvas id="chQueues"></canvas></div>
+      <div class="chart-card"><canvas id="chCrossings"></canvas></div>
+      <div class="chart-card"><canvas id="chFunnel"></canvas></div>
+      <div class="chart-card"><canvas id="chMarketShare"></canvas></div>
+      <div class="chart-card"><canvas id="chEconW"></canvas></div>
+      <div class="chart-card"><canvas id="chConcentration"></canvas></div>
+    </section>
+
+    <section class="table-card">
+      <h3>Resumen comercial por establecimiento</h3>
+      <p class="muted">Distinción estricta entre preferencia elegida en portal, llegada física, entrada a cola, compra completada y demanda perdida.</p>
+      <div class="table-wrap">
+        <table id="tblStores">
+          <thead>
+            <tr>
+              <th>Comercio</th>
+              <th>Estado</th>
+              <th>Tamaño w<sub>j</sub></th>
+              <th>Área [m²]</th>
+              <th>Cola actual / K<sub>j</sub></th>
+              <th>Elecciones (portal)</th>
+              <th>Visitas físicas</th>
+              <th>Compras efectivas</th>
+              <th>Demanda perdida</th>
+              <th>Participación</th>
+              <th>Beneficio P<sub>j</sub> [créd/s]</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== VISTA 3: EXPERIMENTOS ==================== -->
+  <main class="view" id="view-experiments">
+    <section class="section-header">
+      <div>
+        <h2>Experimentos guiados y barridos paramétricos</h2>
+        <p class="muted">Formula preguntas sobre concentración comercial, demanda, semáforos y semillas sin tocar código.</p>
+      </div>
+    </section>
+
+    <section class="presets-grid" id="presetsGrid"></section>
+
+    <section class="exp-builder card">
+      <div class="exp-builder-grid">
+        <div>
+          <label for="expVariable">Variable a modificar</label>
+          <select id="expVariable"></select>
+        </div>
+        <div>
+          <label for="expValues">Valores o escenarios (separados por coma)</label>
+          <input type="text" id="expValues" value="0.5, 1.0, 1.5, 2.2" />
+        </div>
+        <div>
+          <label for="expDuration">Duración [s]</label>
+          <input type="number" id="expDuration" min="60" max="3600" step="60" value="600" />
+        </div>
+        <div>
+          <label for="expSeeds">Semillas por valor</label>
+          <input type="number" id="expSeeds" min="1" max="16" step="1" value="2" />
+        </div>
+        <div>
+          <label for="expBaseSeed">Semilla base</label>
+          <input type="number" id="expBaseSeed" min="0" max="2147483647" step="1" value="12345" />
+        </div>
+      </div>
+      <div class="exp-actions">
+        <label class="checkbox-row">
+          <input type="checkbox" id="expUseCurrentCfg" />
+          <span>Usar los parámetros actuales del laboratorio como base (en lugar de baseline.yaml)</span>
+        </label>
+        <div class="exp-btns">
+          <button id="btnRunExp" class="btn btn-primary">▶ Ejecutar experimento</button>
+          <button id="btnCancelExp" class="btn btn-outline hidden">Cancelar</button>
+        </div>
+      </div>
+      <div class="exp-progress hidden" id="expProgressBox">
+        <div class="progress-track"><div class="progress-fill" id="expProgressFill"></div></div>
+        <span id="expProgressText">0 / 0</span>
+      </div>
+    </section>
+
+    <section id="expResultsSection" class="hidden">
+      <div class="charts-grid">
+        <div class="chart-card"><canvas id="chExpConc"></canvas></div>
+        <div class="chart-card"><canvas id="chExpPurchases"></canvas></div>
+        <div class="chart-card"><canvas id="chExpShares"></canvas></div>
+        <div class="chart-card"><canvas id="chExpSeeds"></canvas></div>
+      </div>
+
+      <div class="table-card">
+        <h3>Comparación agregada por escenario (media ± desviación entre semillas)</h3>
+        <div class="table-wrap">
+          <table id="tblExpSummary">
+            <thead>
+              <tr>
+                <th>Escenario</th>
+                <th>Elecciones</th>
+                <th>Visitas</th>
+                <th>Compras efectivas</th>
+                <th>Demanda perdida</th>
+                <th>Orden m</th>
+                <th>Herfindahl H</th>
+                <th>Entropía S<sub>norm</sub></th>
+                <th>Espera peat. [s]</th>
+                <th>Vel. veh [m/s]</th>
+                <th>Ganadores por semilla</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <details class="params-details">
+          <summary>Consultar configuración y parámetros exactos utilizados</summary>
+          <pre id="expParamsDump"></pre>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== VISTA 4: TEORÍA Y ECUACIONES ==================== -->
+  <main class="view" id="view-theory">
+    <section class="section-header">
+      <div>
+        <h2>Teoría y ecuaciones del modelo</h2>
+        <p class="muted">Guía didáctica compacta: cada tarjeta conecta la ecuación exacta con las variables y fenómenos del simulador.</p>
+      </div>
+      <div class="theory-nav" id="theoryJumpBar"></div>
+    </section>
+
+    <section class="theory-grid" id="theoryGrid"></section>
+
+    <section class="card notes-card" id="theoryNotesCard">
+      <h3>Correspondencia modelo ↔ implementación y correcciones documentadas</h3>
+      <div id="theoryNotesList"></div>
+    </section>
+  </main>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

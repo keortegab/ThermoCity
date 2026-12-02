@@ -1,0 +1,16 @@
+# Núcleo científico
+numpy>=2.0
+scipy>=1.13
+pandas>=2.2
+PyYAML>=6.0
+pydantic>=2.6
+
+# Servidor web y streaming en tiempo real (ThermoCity Lab)
+starlette>=0.40
+uvicorn>=0.30
+websockets>=13.0
+orjson>=3.10
+
+# Pruebas
+pytest>=8.0
+requests>=2.31

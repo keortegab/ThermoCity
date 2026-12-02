@@ -1,0 +1,15 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+.DS_Store
+
+# Respaldo local de la versión anterior y corridas pesadas (no subir a GitHub)
+ui/
+.streamlit/
+results/
+tests/integration/test_milestone6_observables_ui.py
+tests/integration/test_milestone7_theory_ui.py
