@@ -18,9 +18,13 @@ import uvicorn  # noqa: E402
 
 
 def main() -> None:
+    env_port = os.environ.get("PORT")
+    default_port = int(env_port) if env_port else 8050
+    default_host = "0.0.0.0" if env_port else "127.0.0.1"
+
     parser = argparse.ArgumentParser(description="ThermoCity Lab — Laboratorio interactivo 2D")
-    parser.add_argument("--host", default="127.0.0.1", help="Host de escucha (por defecto 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=8050, help="Puerto HTTP (por defecto 8050)")
+    parser.add_argument("--host", default=default_host, help=f"Host de escucha (por defecto {default_host})")
+    parser.add_argument("--port", type=int, default=default_port, help=f"Puerto HTTP (por defecto {default_port})")
     args = parser.parse_args()
 
     os.environ.setdefault("PYTHONUNBUFFERED", "1")

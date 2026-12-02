@@ -427,6 +427,38 @@ def _aggregate_scenario_runs(runs: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def _detect_safe_max_workers(total_jobs: int) -> int:
+    """Choose worker count respecting container memory limits (e.g. Render 512 MB free tier)."""
+    env_override = os.environ.get("THERMOCITY_EXP_WORKERS")
+    if env_override is not None:
+        return max(1, min(total_jobs, int(env_override)))
+
+    # Check Linux cgroup v2 / v1 memory limit to prevent OOM spawning multiple scipy/numpy workers
+    mem_bytes: int | None = None
+    for cg_path in (
+        Path("/sys/fs/cgroup/memory.max"),
+        Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
+    ):
+        try:
+            raw = cg_path.read_text(encoding="utf-8").strip()
+            if raw and raw != "max":
+                val = int(raw)
+                if 0 < val < (1 << 60):
+                    mem_bytes = val
+                    break
+        except Exception:
+            pass
+
+    if mem_bytes is not None:
+        mem_mb = mem_bytes / (1024 * 1024)
+        if mem_mb <= 900:
+            return 1
+        if mem_mb <= 1800:
+            return min(2, total_jobs)
+
+    return min(4, max(1, (os.cpu_count() or 2) - 1), total_jobs)
+
+
 def run_experiment_sweep(
     base_config: ThermoCityConfig,
     variable: str,
@@ -467,9 +499,8 @@ def run_experiment_sweep(
     if progress_cb:
         progress_cb(0, total_jobs, "Iniciando simulaciones experimentales...")
 
-    use_parallel = parallel and total_jobs > 1
-    if use_parallel:
-        max_workers = min(4, max(1, (os.cpu_count() or 2) - 1), total_jobs)
+    max_workers = _detect_safe_max_workers(total_jobs) if (parallel and total_jobs > 1) else 1
+    if max_workers > 1:
         ctx = multiprocessing.get_context("spawn")
         with ProcessPoolExecutor(max_workers=max_workers, mp_context=ctx) as pool:
             futures = {pool.submit(_run_single_experiment_job, job): job for job in jobs}

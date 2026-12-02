@@ -22,6 +22,7 @@ Laboratorio computacional interactivo en 2D para estudiar la dinámica acoplada 
 ```text
 ThermoCity/
 ├── README.md                        # Esta guía
+├── render.yaml                      # Configuración automática para despliegue gratuito en Render
 ├── requirements.txt                 # Dependencias exactas para ejecutar el laboratorio y pruebas
 ├── pyproject.toml                   # Configuración de pytest y metadatos del paquete científico
 ├── config/
@@ -91,6 +92,19 @@ cd thermocity_lab
 ```
 
 Abrir en el navegador: **http://127.0.0.1:8050**
+
+---
+
+## Despliegue gratuito en internet (Render)
+
+El repositorio incluye [render.yaml](render.yaml) listo para desplegar en el plan gratuito de **Render** (soporta Python ASGI + WebSockets en `wss://`):
+
+1. Entra a https://dashboard.render.com (inicia sesión con tu cuenta de GitHub).
+2. Haz clic en **New + → Blueprint** (o usa el enlace directo: https://render.com/deploy?repo=https://github.com/keortegab/ThermoCity).
+3. Selecciona el repositorio `keortegab/ThermoCity` y confirma el servicio `thermocity-lab` (plan **Free**).
+4. En ~2 minutos Render instalará `requirements.txt`, ejecutará `uvicorn thermocity_lab.server:app` y te dará tu URL pública `https://thermocity-lab.onrender.com`.
+
+*(Si prefieres crear un Web Service manual en Render sin Blueprint: Build Command `pip install -r requirements.txt` y Start Command `uvicorn thermocity_lab.server:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*"` con `PYTHON_VERSION=3.12.8`).*
 
 ---
 

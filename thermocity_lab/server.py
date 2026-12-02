@@ -108,11 +108,24 @@ class SimulationCoordinator:
         """Advance physics at exact speed multiplier while capping WS broadcast at <=30 Hz."""
         dt_s = self.session.dt_s  # 0.05 s
         next_tick = time.perf_counter()
+        no_client_since: Optional[float] = None
         while not self._stop_event.is_set():
             if not self.running:
+                no_client_since = None
                 next_tick = time.perf_counter()
                 await asyncio.sleep(0.03)
                 continue
+
+            if len(self.clients) == 0:
+                if no_client_since is None:
+                    no_client_since = time.perf_counter()
+                elif time.perf_counter() - no_client_since > 30.0:
+                    with self._lock:
+                        self.running = False
+                    no_client_since = None
+                    continue
+            else:
+                no_client_since = None
 
             speed = max(0.25, min(20.0, self.speed))
             # Target wall-clock broadcast interval: 50ms at 1x, 33ms at >=2x
